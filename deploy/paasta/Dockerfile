@@ -1,5 +1,6 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0.428-bookworm-slim AS build
 WORKDIR /src
+COPY Directory.Build.props ./
 COPY src/DicodeConfigChecker.Core/ src/DicodeConfigChecker.Core/
 COPY src/DicodeConfigChecker.Cloud/ src/DicodeConfigChecker.Cloud/
 COPY assets/fonts/Vazirmatn-Regular.ttf assets/fonts/Vazirmatn-Regular.ttf
