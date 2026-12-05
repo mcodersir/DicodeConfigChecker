@@ -1,0 +1,50 @@
+[
+  {
+    "name": "🌐 t.me/dicodeir - 1",
+    "protocol": "ss",
+    "country": null,
+    "medianMs": 280,
+    "averageMs": 310,
+    "spreadMs": 116,
+    "successes": 3,
+    "attempts": 3,
+    "finalMedianMs": 280,
+    "finalSuccesses": 3
+  },
+  {
+    "name": "🌐 t.me/dicodeir - 2",
+    "protocol": "ss",
+    "country": null,
+    "medianMs": 283,
+    "averageMs": 302,
+    "spreadMs": 62,
+    "successes": 3,
+    "attempts": 3,
+    "finalMedianMs": 283,
+    "finalSuccesses": 3
+  },
+  {
+    "name": "🌐 t.me/dicodeir - 3",
+    "protocol": "ss",
+    "country": null,
+    "medianMs": 292,
+    "averageMs": 315,
+    "spreadMs": 108,
+    "successes": 3,
+    "attempts": 3,
+    "finalMedianMs": 292,
+    "finalSuccesses": 3
+  },
+  {
+    "name": "🌐 t.me/dicodeir - 4",
+    "protocol": "vless",
+    "country": null,
+    "medianMs": 321,
+    "averageMs": 333,
+    "spreadMs": 53,
+    "successes": 3,
+    "attempts": 3,
+    "finalMedianMs": 321,
+    "finalSuccesses": 3
+  }
+]

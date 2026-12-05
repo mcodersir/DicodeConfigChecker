@@ -1,0 +1,20 @@
+[
+  {
+    "checkedAt": "2026-12-05T16:20:57.8365492+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.019230769230769232
+  },
+  {
+    "checkedAt": "2026-12-05T19:21:08.7265829+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.08852459016393442
+  },
+  {
+    "checkedAt": "2026-12-05T19:32:32.5271121+00:00",
+    "selected": 4,
+    "averageMs": 294,
+    "successRate": 0.09803921568627451
+  }
+]

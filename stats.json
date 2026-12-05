@@ -1,0 +1,21 @@
+{
+  "checkedAt": "2026-12-05T19:32:32.5271121+00:00",
+  "collectedAt": "2026-12-05T19:24:00.5437081+00:00",
+  "nextCheckAt": "2026-12-05T20:23:00.0349706+00:00",
+  "runner": "Tehran",
+  "collected": 4230,
+  "sources": 400,
+  "completedSources": 396,
+  "tested": 306,
+  "healthy": 30,
+  "failed": 276,
+  "belowThreshold": 7,
+  "selected": 4,
+  "minimumMs": 280,
+  "maximumMs": 321,
+  "averageMs": 294,
+  "successRate": 0.09803921568627451,
+  "xray": "Xray 26.3.27 (Xray, Penetrates Everything.) d2758a0 (go1.26.1 linux/amd64)",
+  "singBox": "sing-box version 1.13.19",
+  "intervalMinutes": 60
+}
