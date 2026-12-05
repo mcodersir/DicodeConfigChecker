@@ -1,4 +1,4 @@
-"""Validate one Paasta cycle and prepare the five repository files."""
+"""Validate one p cycle and prepare the five repository files."""
 import argparse
 import base64
 import datetime as dt

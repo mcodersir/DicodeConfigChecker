@@ -1,45 +1,67 @@
-name: Publish Paasta checker results
+name: Publish p checker results
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/p-publish.yml
+      - scripts/p/**
   schedule:
     - cron: '29 * * * *'
 
 permissions: {}
 concurrency:
-  group: paasta-subscription-publication
+  group: p-subscription-publication
   cancel-in-progress: false
 
 jobs:
   verify:
-    if: github.ref == 'refs/heads/main' && vars.DICODE_PUBLISH_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && vars.DICODE_PUBLISH_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     permissions:
       contents: read
+    outputs:
+      ready: ${{ steps.snapshot.outputs.ready }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Fetch and validate the latest completed Paasta run
+      - name: Fetch and validate the latest completed p run
+        id: snapshot
         env:
           DICODE_READ_KEY: ${{ secrets.DICODE_READ_KEY }}
         run: |
           set -euo pipefail
-          test -n "$DICODE_READ_KEY"
-          curl --silent --show-error --fail --proto '=https' --max-time 25 --max-filesize 1048576 \
+          if [[ -z "$DICODE_READ_KEY" ]]; then
+            echo 'p publication is waiting for its read key.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          status="$(curl --silent --show-error --proto '=https' --max-time 25 --max-filesize 1048576 \
             -H "Authorization: Bearer $DICODE_READ_KEY" \
-            https://p.dicode.ir/api/publication -o "$RUNNER_TEMP/paasta-cycle.json"
-          python3 deploy/paasta/publish.py "$RUNNER_TEMP/paasta-cycle.json" "$RUNNER_TEMP/paasta-validated"
+            https://p.dicode.ir/api/publication -o "$RUNNER_TEMP/p-cycle.json" -w '%{http_code}')"
+          if [[ "$status" == 503 ]]; then
+            echo 'p has no current result to publish.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$status" != 200 ]]; then
+            echo "::error::p returned HTTP $status"
+            exit 1
+          fi
+          python3 scripts/p/publish.py "$RUNNER_TEMP/p-cycle.json" "$RUNNER_TEMP/p-validated"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.snapshot.outputs.ready == 'true'
         with:
           name: validated-publication
-          path: ${{ runner.temp }}/paasta-validated/
+          path: ${{ runner.temp }}/p-validated/
           if-no-files-found: error
           retention-days: 1
 
   publish:
     needs: verify
+    if: needs.verify.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     permissions:
@@ -51,22 +73,22 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: validated-publication
-          path: ${{ runner.temp }}/paasta-validated
+          path: ${{ runner.temp }}/p-validated
       - name: Publish the five files in one commit
         run: |
           set -euo pipefail
           files=(sub.txt sub_base64.txt report.json stats.json history.json)
           for file in "${files[@]}"; do
-            cp -- "$RUNNER_TEMP/paasta-validated/$file" "$file"
+            cp -- "$RUNNER_TEMP/p-validated/$file" "$file"
           done
           git add -f -- "${files[@]}"
           if git diff --cached --quiet -- sub.txt; then
             if git diff --quiet HEAD -- sub_base64.txt && git cat-file -e HEAD:stats.json; then
-              echo 'Subscription is unchanged. Current telemetry remains available from Paasta.'
+              echo 'Subscription is unchanged. Current telemetry remains available from p.'
               exit 0
             fi
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Update Dicode subscription from Paasta'
+          git commit -m 'Update Dicode subscription from p'
           git push origin HEAD:main

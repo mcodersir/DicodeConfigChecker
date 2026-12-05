@@ -11,7 +11,7 @@ class PublicationTest(unittest.TestCase):
         checked = (self.now - dt.timedelta(minutes=1)).isoformat()
         future = (self.now + dt.timedelta(minutes=45)).isoformat()
         self.bundle = {
-            "stats": dict(checkedAt=checked, collectedAt=checked, nextCheckAt=future, runner="Paasta",
+            "stats": dict(checkedAt=checked, collectedAt=checked, nextCheckAt=future, runner="p",
                           collected=30, sources=1, completedSources=1, tested=30, healthy=21, failed=9,
                           belowThreshold=21, selected=1, minimumMs=40, maximumMs=40, averageMs=40, successRate=.7,
                           xray="Xray", singBox="sing-box", intervalMinutes=60),

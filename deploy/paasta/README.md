@@ -51,8 +51,8 @@ local sandbox may deny them even when the configuration passes `sing-box check`.
   are independent.
 - Set one random read-only `DICODE_READ_KEY` in the web workload and the matching
   GitHub Actions secret. The Cron worker needs neither this key nor a GitHub
-  token. After verifying `/api/publication` and the existing website, set the
-  GitHub repo Actions variable `DICODE_PUBLISH_ENABLED` to `true`. Publication
+  token. Verify `/api/publication` and the existing website. Set the GitHub repo
+  Actions variable `DICODE_PUBLISH_ENABLED` to `false` when pausing publication. Publication
   runs on `main` and uses the built-in GitHub token. A rejected non-fast-forward
   update leaves the earlier files intact and can be retried.
 - The publication uses one JSON envelope produced via an atomic rename.
@@ -72,7 +72,7 @@ without server addresses, outbound credentials, or raw source content.
 ```sh
 dotnet build src/DicodeConfigChecker.Cloud -c Release
 dotnet run --project tests/DicodeConfigChecker.Cloud.Tests -c Release
-python3 -m unittest discover -s deploy/paasta -p 'test_*.py'
+python3 -m unittest discover -s scripts/p -p 'test_*.py'
 ```
 
 For real core fixtures, pass the full directory that contains the verified
@@ -106,8 +106,8 @@ describe that runner's routes and latency.
    کنید. یک Job آزمایشی اجرا کنید و داشبورد، سایت اصلی و خروجی کامل را
    بررسی کنید.
 5. مقدار تصادفی `DICODE_READ_KEY` را فقط در وب‌سرویس و GitHub Actions
-   Secrets ذخیره کنید و در پایان متغیر `DICODE_PUBLISH_ENABLED` را فعال
-   کنید. موتور برای اجرای تست هیچ توکن گیت‌هابی لازم ندارد.
+   Secrets ذخیره کنید. برای توقف انتشار، متغیر `DICODE_PUBLISH_ENABLED` را
+   روی `false` بگذارید. موتور برای اجرای تست هیچ توکن گیت‌هابی لازم ندارد.
 
 هنگام خرابی منبع تأییدشده یا زیرساخت، خروجی معتبر قبلی موقتاً حفظ می‌شود
 و داشبورد وضعیت قدیمی را نشان می‌دهد. اگر یک دورهٔ معتبر واقعاً هیچ
