@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using Dicode.ConfigChecker.Core;
 
 internal sealed record SourceSettings(string[] AuthorizedChannels, string[] Subscriptions, string[] BlockedNetworks,
-    int CandidateLimit = 160, int Parallelism = 8, int IntervalMinutes = 60);
+    int CandidateLimit = 160, int Parallelism = 8, int IntervalMinutes = 60, bool UseRepositoryChannels = false);
 
 internal sealed partial class CloudSources(CloudNetwork network)
 {
@@ -17,7 +17,7 @@ internal sealed partial class CloudSources(CloudNetwork network)
             .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var telegram = channels.Select(ChannelCollector.NormalizeChannel).Concat(authorized).OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(channel => (Url: new Uri($"https://t.me/s/{channel}"), Authorized: authorized.Contains(channel)));
+            .Select(channel => (Url: new Uri($"https://t.me/s/{channel}"), Authorized: settings.UseRepositoryChannels || authorized.Contains(channel)));
         var subscriptions = settings.Subscriptions.Distinct(StringComparer.Ordinal).Select(url => (Url: new Uri(url), Authorized: true));
         var sources = telegram.Concat(subscriptions).ToArray();
         if (sources.Any(source => !ValidEndpoint(source.Url))) throw new InvalidOperationException("invalid_source_url");
@@ -56,7 +56,8 @@ internal sealed partial class CloudSources(CloudNetwork network)
             });
         var authorizedSources = sources.Count(source => source.Authorized);
         if (authorizedSources == 0) throw new InvalidOperationException("no_authorized_sources");
-        if (completedAuthorized != authorizedSources) throw new InvalidOperationException("authorized_source_unavailable");
+        if (completedAuthorized == 0 || (eligible.IsEmpty && completedAuthorized < authorizedSources))
+            throw new InvalidOperationException("authorized_source_unavailable");
         return new(complete, sources.Length, all.Count, eligible.Values.ToArray());
     }
 

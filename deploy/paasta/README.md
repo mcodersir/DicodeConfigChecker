@@ -37,8 +37,8 @@ local sandbox may deny them even when the configuration passes `sing-box check`.
   absolute path. Mount the source settings as `DICODE_SETTINGS`, and populate
   `authorizedChannels` and `subscriptions` only with owner-approved public
   redistribution sources. Every public channel in `channels.txt` is considered
-  for collection metrics. A source must also appear in the approved settings to
-  supply candidates. Private, authenticated, or invite-only sources are excluded.
+  for collection metrics. By default, the public channels in the repository list supply candidates.
+  Set `useRepositoryChannels` to `false` to restrict selection to the explicit allowlist. Private, authenticated, or invite-only sources are excluded.
 - Provide a licensed local GeoIP country CSV via `DICODE_GEOIP_CSV`. One
   usable format is the free DB-IP Country Lite CSV with unquoted IPv4 and
   IPv6 ranges in the form `startIP,endIP,CC`. Apply its attribution terms when
@@ -98,8 +98,8 @@ describe that runner's routes and latency.
    ببندید. پس از تأیید جداسازی، `DICODE_ISOLATED_WORKER=1` را برای موتور
    فعال کنید. بخش تست به TCP و UDP خروجی نیاز دارد.
 3. پوشهٔ خروجی `/data` را با دسترسی نوشتن برای Cron و خواندن برای وب‌سرویس
-   وصل کنید. منابع عمومیِ دارای اجازهٔ بازنشر را در `sources.json` اضافه
-   کنید. دادهٔ GeoIP را با ساختار `startIP,endIP,CC` و رعایت مجوز سازنده
+   وصل کنید. منبع پیش‌فرض کانال‌های عمومی `channels.txt` است. منابع مجاز دیگر را در
+   `sources.json` اضافه کنید. دادهٔ GeoIP را با ساختار `startIP,endIP,CC` و رعایت مجوز سازنده
    از طریق `DICODE_GEOIP_CSV` تنظیم کنید. کشور نامعلوم با 🌐 نمایش داده می‌شود.
 4. زمان‌بندی پیش‌فرض یک ساعت است. برای تغییر دوره، `intervalMinutes`،
    زمان‌بندی Cron پاستا و در صورت نیاز زمان بررسی گیت‌هاب را هم‌زمان تنظیم
