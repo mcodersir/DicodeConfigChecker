@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>چکر ابری دیکد</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div><h1>چکر ابری دیکد</h1><p id="runner">اندازه‌گیری از پاستاکلود انجام می‌شود. تأخیر روی اینترنت کاربران ممکن است متفاوت باشد.</p></div>
+      <button id="theme" type="button" aria-label="تغییر تم">تغییر تم</button>
+    </header>
+    <section class="glass summary" aria-label="وضعیت چکر">
+      <strong id="status" role="status">در حال دریافت وضعیت…</strong>
+      <p id="error" hidden></p>
+      <dl id="metrics" class="metrics" aria-live="polite"></dl>
+      <div class="actions">
+        <button id="copy" type="button">کپی لینک اشتراک</button>
+        <a id="download" href="https://raw.githubusercontent.com/mcodersir/DicodeConfigChecker/refs/heads/main/sub.txt">دانلود اشتراک</a>
+        <span id="feedback" aria-live="polite"></span>
+      </div>
+    </section>
+    <section class="charts">
+      <article class="glass"><h2>تاریخچهٔ تأخیر</h2><canvas id="latency" role="img"></canvas><p id="latency-note"></p></article>
+      <article class="glass"><h2>نرخ موفقیت هر دوره</h2><canvas id="rate" role="img"></canvas><p id="rate-note"></p></article>
+    </section>
+    <section class="glass">
+      <h2>کانفیگ‌های منتخب</h2>
+      <p id="breakdown"></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">کانفیگ</th><th scope="col">پروتکل</th><th scope="col">میانهٔ تأخیر</th><th scope="col">موفقیت نهایی</th><th scope="col">نوسان تأخیر</th></tr></thead>
+          <tbody id="results"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

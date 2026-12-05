@@ -60,3 +60,8 @@ gradle -p android :app:lintDebug :app:assembleDebug
 ## مجوز
 
 کد برنامه تحت [MIT](LICENSE) است. runtimeها و GeoFiles همراه برنامه آثار مستقل هستند و شرایط مجوز خودشان را حفظ می‌کنند؛ جزئیات در [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) آمده است.
+
+## چکر ابری پاستاکلود
+
+راهنمای نسخهٔ Headless لینوکس، داشبورد و انتشار اشتراک:
+[مستندات فارسی و انگلیسی](deploy/paasta/README.md).

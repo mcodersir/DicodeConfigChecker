@@ -1,0 +1,67 @@
+@font-face {
+  font-family: Vazirmatn;
+  src: url('/Vazirmatn-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --text: #15252f;
+  --muted: #435967;
+  --page: #e8f3f5;
+  --glass: #f7fcffe0;
+  --edge: #617c9638;
+  --accent: #006a70;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --text: #eafaef;
+  --muted: #b6c8c0;
+  --page: #071317;
+  --glass: #101f27d9;
+  --edge: #9dcac837;
+  --accent: #69e1de;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font: 16px/1.65 Vazirmatn, system-ui, sans-serif;
+  color: var(--text);
+  background: radial-gradient(at 15% 0, color-mix(in srgb, var(--accent) 23%, transparent), transparent 40%), var(--page);
+}
+main { max-width: 70rem; margin: auto; padding: 2rem 1rem; }
+header { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+h1 { margin: 0; font-size: clamp(1.7rem, 5vw, 2.8rem); }
+h2 { font-size: 1.15rem; margin: 0 0 .6rem; }
+p { color: var(--muted); margin: .35rem 0 .85rem; }
+.glass {
+  border: 1px solid var(--edge);
+  border-radius: 1.2rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  background: var(--glass);
+  box-shadow: inset 0 1px 0 #ffffff35, 0 8px 26px #00485212;
+  backdrop-filter: blur(14px);
+}
+.summary { margin-top: 1rem; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; }
+.metrics div { border: 1px solid var(--edge); border-radius: .75rem; padding: .6rem .8rem; }
+dt { color: var(--muted); font-size: .88rem; }
+dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+button, .actions a {
+  font: inherit;
+  background: var(--glass);
+  color: var(--accent);
+  border: 1px solid var(--edge);
+  border-radius: .65rem;
+  padding: .4rem .8rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-block: 1rem; }
+canvas { display: block; width: 100%; height: 7rem; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; text-align: start; border-collapse: collapse; white-space: nowrap; }
+td, th { text-align: start; padding: .5rem; border-bottom: 1px solid var(--edge); }
+td:first-child { direction: ltr; text-align: right; }
+@media (max-width: 38rem) { .charts { grid-template-columns: 1fr; } }

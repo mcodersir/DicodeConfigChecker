@@ -1,0 +1,62 @@
+import base64
+import datetime as dt
+import unittest
+
+from publish import validate
+
+
+class PublicationTest(unittest.TestCase):
+    def setUp(self):
+        self.now = dt.datetime.now(dt.timezone.utc)
+        checked = (self.now - dt.timedelta(minutes=1)).isoformat()
+        future = (self.now + dt.timedelta(minutes=45)).isoformat()
+        self.bundle = {
+            "stats": dict(checkedAt=checked, collectedAt=checked, nextCheckAt=future, runner="Paasta",
+                          collected=30, sources=1, completedSources=1, tested=30, healthy=21, failed=9,
+                          belowThreshold=21, selected=1, minimumMs=40, maximumMs=40, averageMs=40, successRate=.7,
+                          xray="Xray", singBox="sing-box", intervalMinutes=60),
+            "report": [dict(name="🇩🇪 t.me/dicodeir - 1", protocol="vless", country="DE", medianMs=40, averageMs=42,
+                            spreadMs=5, successes=3, attempts=3, finalMedianMs=40, finalSuccesses=2)],
+            "history": [dict(checkedAt=checked, selected=1, averageMs=40, successRate=.7)],
+        }
+        self.set_subscription("vless://id@example.org:443#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%201\n")
+
+    def set_subscription(self, sub):
+        self.bundle["subscription"] = sub
+        self.bundle["subscriptionBase64"] = base64.b64encode(sub.encode()).decode()
+
+    def test_valid(self):
+        result = validate(self.bundle, self.now)
+        self.assertEqual(len(result), 5)
+        self.assertNotIn("example.org", str(result["report.json"]))
+
+    def test_invalid_threshold(self):
+        self.bundle["report"][0].update(medianMs=400, finalMedianMs=400)
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
+
+    def test_invalid_numbering(self):
+        self.set_subscription(self.bundle["subscription"].replace("-%201", "-%202"))
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
+
+    def test_old_output(self):
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now + dt.timedelta(hours=2))
+
+    def test_over_limit(self):
+        self.bundle["stats"]["selected"] = 21
+        self.bundle["report"] *= 21
+        self.set_subscription(self.bundle["subscription"] * 21)
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
+
+    def test_valid_empty(self):
+        self.bundle["stats"]["selected"] = 0
+        self.bundle["report"] = []
+        self.set_subscription("")
+        self.assertEqual(validate(self.bundle, self.now)["sub.txt"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

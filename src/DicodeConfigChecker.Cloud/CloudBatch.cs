@@ -1,0 +1,111 @@
+using System.Diagnostics;
+using System.Net;
+using System.Text.Json;
+using Dicode.ConfigChecker.Core;
+
+internal sealed record Observation(int MedianMs, int AverageMs, int SpreadMs, int Successes, IPAddress ExitIp)
+{
+    public const int Attempts = 3;
+}
+
+internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, Uri witness, int parallelism)
+{
+    public async Task<IPAddress> BaselineAsync(CancellationToken token)
+    {
+        using var client = new HttpClient(network.DirectHandler()) { Timeout = TimeSpan.FromSeconds(6) };
+        return await WitnessAsync(client, token) ?? throw new InvalidOperationException("witness_unavailable");
+    }
+
+    public async Task<Dictionary<Candidate, Observation?>> RunAsync(
+        Candidate[] candidates, IPAddress baseline, CancellationToken token)
+    {
+        var output = new Dictionary<Candidate, Observation?>();
+        foreach (var group in candidates.GroupBy(item => item.Runtime))
+        {
+            var executable = runtimes.Find(group.Key) ?? throw new InvalidOperationException("core_missing");
+            var started = false;
+            foreach (var page in group.Chunk(32))
+                await RunPageAsync(group.Key, executable, page);
+            if (!started) throw new InvalidOperationException("core_batch_unavailable");
+
+            async Task RunPageAsync(RuntimeKind kind, string path, Candidate[] page)
+            {
+                BatchRuntime session;
+                try
+                {
+                    session = await BatchRuntime.StartAsync(kind, path, page, TimeSpan.FromSeconds(5), token, strict: true);
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested && ex is InvalidOperationException or OperationCanceledException)
+                {
+                    if (page.Length == 1) { output[page[0]] = null; return; }
+                    var middle = page.Length / 2;
+                    await RunPageAsync(kind, path, page[..middle]);
+                    await RunPageAsync(kind, path, page[middle..]);
+                    return;
+                }
+                started = true;
+                await using (session)
+                {
+                    using var gate = new SemaphoreSlim(parallelism);
+                    var samples = await Task.WhenAll(page.Select(async candidate =>
+                    {
+                        await gate.WaitAsync(token);
+                        try { return (candidate, await ProbeAsync(session.Ports[candidate], baseline, token)); }
+                        finally { gate.Release(); }
+                    }));
+                    foreach (var (candidate, sample) in samples) output[candidate] = sample;
+                }
+            }
+        }
+        return output;
+    }
+
+    private async Task<Observation?> ProbeAsync(int port, IPAddress baseline, CancellationToken token)
+    {
+        var hits = new List<(int Latency, IPAddress Address)>();
+        for (var attempt = 0; attempt < Observation.Attempts; attempt++)
+        {
+            using var client = new HttpClient(new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseProxy = true,
+                Proxy = new WebProxy($"socks5://127.0.0.1:{port}"),
+                ConnectTimeout = TimeSpan.FromSeconds(5)
+            }) { Timeout = TimeSpan.FromSeconds(6) };
+            var watch = Stopwatch.StartNew();
+            var address = await WitnessAsync(client, token);
+            if (address is not null && !address.Equals(baseline))
+                hits.Add(((int)Math.Max(1, watch.ElapsedMilliseconds), address));
+        }
+        var stable = hits.GroupBy(hit => hit.Address).OrderByDescending(group => group.Count()).FirstOrDefault();
+        if (stable is null || stable.Count() < 2) return null;
+        var ms = stable.Select(hit => hit.Latency).Order().ToArray();
+        var median = (ms[(ms.Length - 1) / 2] + ms[ms.Length / 2] + 1) / 2;
+        return new(median, (int)Math.Round(ms.Average()), ms[^1] - ms[0], ms.Length, stable.Key);
+    }
+
+    private async Task<IPAddress?> WitnessAsync(HttpClient client, CancellationToken token)
+    {
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+            limit.CancelAfter(TimeSpan.FromSeconds(6));
+            using var response = await client.GetAsync(witness, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != "application/json")
+                return null;
+            await using var stream = await response.Content.ReadAsStreamAsync(limit.Token);
+            var buffer = new byte[257];
+            var count = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, limit.Token);
+            if (count == buffer.Length) return null;
+            using var document = JsonDocument.Parse(buffer.AsMemory(0, count));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1
+                || !root.TryGetProperty("ip", out var ip) || ip.ValueKind != JsonValueKind.String
+                || !IPAddress.TryParse(ip.GetString(), out var address) || !network.IsPublic(address))
+                return null;
+            return address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested &&
+            ex is HttpRequestException or IOException or JsonException or OperationCanceledException) { return null; }
+    }
+}

@@ -92,16 +92,17 @@ public static class ProfileParser
 
     private static Candidate? ParseShadowsocks(string raw, string source)
     {
-        var body = raw[5..].Split('#', '?')[0];
-        var decoded = Uri.UnescapeDataString(body);
-        if (!decoded.Contains('@')) decoded = DecodeBase64(decoded);
-        var at = decoded.LastIndexOf('@');
-        var colon = decoded.LastIndexOf(':');
-        if (at < 1 || colon <= at) return null;
-        var user = decoded[..at];
+        var body = Uri.UnescapeDataString(raw[5..].Split('#', '?')[0]);
+        if (!body.Contains('@')) body = DecodeBase64(body);
+        else body = body.TrimEnd('/');
+        var at = body.LastIndexOf('@');
+        var colon = body.LastIndexOf(':');
+        if (at < 1 || colon <= at || !int.TryParse(body[(colon + 1)..], out var port)) return null;
+        var user = body[..at];
+        if (!user.Contains(':')) user = DecodeBase64(user);
         var split = user.IndexOf(':');
-        if (split < 1 || !int.TryParse(decoded[(colon + 1)..], out var port)) return null;
-        var host = decoded[(at + 1)..colon].Trim('[', ']');
+        if (split < 1 || split == user.Length - 1) return null;
+        var host = body[(at + 1)..colon].Trim('[', ']');
         if (!Valid(host, port)) return null;
         var outbound = new JsonObject { ["protocol"] = "shadowsocks", ["settings"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["address"] = host, ["port"] = port, ["method"] = user[..split], ["password"] = user[(split + 1)..] }) } };
         return new(raw, source, "ss", host, port, RuntimeKind.Xray, outbound);

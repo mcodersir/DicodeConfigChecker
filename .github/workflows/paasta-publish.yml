@@ -1,0 +1,72 @@
+name: Publish Paasta checker results
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '29 * * * *'
+
+permissions: {}
+concurrency:
+  group: paasta-subscription-publication
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && vars.DICODE_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch and validate the latest completed Paasta run
+        env:
+          DICODE_READ_KEY: ${{ secrets.DICODE_READ_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$DICODE_READ_KEY"
+          curl --silent --show-error --fail --proto '=https' --max-time 25 --max-filesize 1048576 \
+            -H "Authorization: Bearer $DICODE_READ_KEY" \
+            https://p.dicode.ir/api/publication -o "$RUNNER_TEMP/paasta-cycle.json"
+          python3 deploy/paasta/publish.py "$RUNNER_TEMP/paasta-cycle.json" "$RUNNER_TEMP/paasta-validated"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: validated-publication
+          path: ${{ runner.temp }}/paasta-validated/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: validated-publication
+          path: ${{ runner.temp }}/paasta-validated
+      - name: Publish the five files in one commit
+        run: |
+          set -euo pipefail
+          files=(sub.txt sub_base64.txt report.json stats.json history.json)
+          for file in "${files[@]}"; do
+            cp -- "$RUNNER_TEMP/paasta-validated/$file" "$file"
+          done
+          git add -f -- "${files[@]}"
+          if git diff --cached --quiet -- sub.txt; then
+            if git diff --quiet HEAD -- sub_base64.txt && git cat-file -e HEAD:stats.json; then
+              echo 'Subscription is unchanged. Current telemetry remains available from Paasta.'
+              exit 0
+            fi
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update Dicode subscription from Paasta'
+          git push origin HEAD:main
