@@ -6,7 +6,7 @@ COPY src/DicodeConfigChecker.Cloud/ src/DicodeConfigChecker.Cloud/
 COPY assets/fonts/Vazirmatn-Regular.ttf assets/fonts/Vazirmatn-Regular.ttf
 COPY channels.txt channels.txt
 COPY deploy/paasta/sources.json deploy/paasta/sources.json
-RUN dotnet publish src/DicodeConfigChecker.Cloud -c Release -o /build
+RUN dotnet publish src/DicodeConfigChecker.Cloud -c Release -o /build -p:EnableWindowsTargeting=false
 COPY deploy/paasta/install-cores.sh /install-cores.sh
 RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ca-certificates \
     && sh /install-cores.sh /build/runtimes

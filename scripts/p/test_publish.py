@@ -12,11 +12,11 @@ class PublicationTest(unittest.TestCase):
         future = (self.now + dt.timedelta(minutes=45)).isoformat()
         self.bundle = {
             "stats": dict(checkedAt=checked, collectedAt=checked, nextCheckAt=future, runner="p",
-                          collected=30, sources=1, completedSources=1, tested=30, healthy=21, failed=9,
+                          collected=30, sources=1, completedSources=1, eligible=30, unresolvable=0, tested=30, healthy=21, failed=9,
                           belowThreshold=21, selected=1, minimumMs=40, maximumMs=40, averageMs=40, successRate=.7,
                           xray="Xray", singBox="sing-box", intervalMinutes=60),
             "report": [dict(name="🇩🇪 t.me/dicodeir - 1", protocol="vless", country="DE", medianMs=40, averageMs=42,
-                            spreadMs=5, successes=3, attempts=3, finalMedianMs=40, finalSuccesses=2)],
+                            spreadMs=5, successes=3, attempts=3, finalMedianMs=40, finalSuccesses=2, downloadMbps=7.5)],
             "history": [dict(checkedAt=checked, selected=1, averageMs=40, successRate=.7)],
         }
         self.set_subscription("vless://id@example.org:443#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%201\n")
@@ -31,7 +31,17 @@ class PublicationTest(unittest.TestCase):
         self.assertNotIn("example.org", str(result["report.json"]))
 
     def test_invalid_threshold(self):
-        self.bundle["report"][0].update(medianMs=400, finalMedianMs=400)
+        self.bundle["report"][0].update(medianMs=500, finalMedianMs=500)
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
+
+    def test_download_below_floor(self):
+        self.bundle["report"][0]["downloadMbps"] = 1.99
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
+
+    def test_incomplete_coverage(self):
+        self.bundle["stats"]["eligible"] = 31
         with self.assertRaises(ValueError):
             validate(self.bundle, self.now)
 

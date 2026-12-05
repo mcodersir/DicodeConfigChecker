@@ -82,7 +82,7 @@ async function refresh() {
         metric('آخرین جمع‌آوری', age(stats.collectedAt)), metric('آخرین تست معتبر', age(stats.checkedAt)),
         metric('تست بعدی تا حدود', age(stats.nextCheckAt)), metric('جمع‌آوری‌شده', format(stats.collected)),
         metric('سالم', format(stats.healthy)), metric('ناموفق', format(stats.failed)),
-        metric('زیر ۴۰۰ میلی‌ثانیه', format(stats.belowThreshold)), metric('منتخب', format(stats.selected)),
+        metric('زیر ۵۰۰ میلی‌ثانیه', format(stats.belowThreshold)), metric('منتخب', format(stats.selected)),
         metric('کمترین تأخیر', ms(stats.minimumMs)), metric('بیشترین تأخیر', ms(stats.maximumMs)),
         metric('میانگین تأخیر', ms(stats.averageMs)), metric('Xray', stats.xray), metric('sing-box', stats.singBox)
       );

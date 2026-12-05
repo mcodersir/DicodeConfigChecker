@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using Dicode.ConfigChecker.Core;
 
 internal sealed record SourceSettings(string[] AuthorizedChannels, string[] Subscriptions, string[] BlockedNetworks,
-    int CandidateLimit = 160, int Parallelism = 8, int IntervalMinutes = 60, bool UseRepositoryChannels = false);
+    int Parallelism = 24, int IntervalMinutes = 60, bool UseRepositoryChannels = false);
 
 internal sealed partial class CloudSources(CloudNetwork network)
 {

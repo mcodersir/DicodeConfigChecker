@@ -1,15 +1,19 @@
+using System.Net.Http.Headers;
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using Dicode.ConfigChecker.Core;
 
-internal sealed record Observation(int MedianMs, int AverageMs, int SpreadMs, int Successes, IPAddress ExitIp)
+internal sealed record Observation(int MedianMs, int AverageMs, int SpreadMs, int Successes, IPAddress ExitIp, double? DownloadMbps = null)
 {
     public const int Attempts = 3;
 }
 
 internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, Uri witness, int parallelism)
 {
+    private const int DownloadBytes = 512 * 1024;
+    private static readonly Uri DownloadUrl = new("https://builds.dotnet.microsoft.com/dotnet/Sdk/8.0.419/dotnet-sdk-8.0.419-linux-x64.tar.gz");
+
     public async Task<IPAddress> BaselineAsync(CancellationToken token)
     {
         using var client = new HttpClient(network.DirectHandler()) { Timeout = TimeSpan.FromSeconds(6) };
@@ -17,14 +21,15 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
     }
 
     public async Task<Dictionary<Candidate, Observation?>> RunAsync(
-        Candidate[] candidates, IPAddress baseline, CancellationToken token)
+        Candidate[] candidates, IPAddress baseline, CancellationToken token, bool validateDownload = false,
+        IReadOnlyDictionary<Candidate, IPAddress>? expectedExit = null)
     {
         var output = new Dictionary<Candidate, Observation?>();
         foreach (var group in candidates.GroupBy(item => item.Runtime))
         {
             var executable = runtimes.Find(group.Key) ?? throw new InvalidOperationException("core_missing");
             var started = false;
-            foreach (var page in group.Chunk(32))
+            foreach (var page in group.Chunk(64))
                 await RunPageAsync(group.Key, executable, page);
             if (!started) throw new InvalidOperationException("core_batch_unavailable");
 
@@ -53,7 +58,16 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
                         try { return (candidate, await ProbeAsync(session.Ports[candidate], baseline, token)); }
                         finally { gate.Release(); }
                     }));
-                    foreach (var (candidate, sample) in samples) output[candidate] = sample;
+                    foreach (var (candidate, sample) in samples)
+                    {
+                        if (validateDownload && sample is { MedianMs: < CloudRun.MaximumDelayMs }
+                            && (expectedExit is null || expectedExit[candidate].Equals(sample.ExitIp)))
+                        {
+                            var download = await MeasureDownloadAsync(session.Ports[candidate], token);
+                            output[candidate] = sample with { DownloadMbps = download };
+                        }
+                        else output[candidate] = validateDownload ? null : sample;
+                    }
                 }
             }
         }
@@ -68,6 +82,7 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
             using var client = CreateProxyClient(port);
             var delay = await MeasureDelayAsync(client, token);
             if (delay is not null) hits.Add(delay.Value);
+            if (hits.Count + Observation.Attempts - attempt - 1 < 2) return null;
         }
         if (hits.Count < 2) return null;
 
@@ -86,7 +101,7 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
         UseProxy = true,
         Proxy = new WebProxy($"socks5://127.0.0.1:{port}"),
         ConnectTimeout = TimeSpan.FromSeconds(5)
-    }) { Timeout = TimeSpan.FromSeconds(6) };
+    }) { Timeout = TimeSpan.FromSeconds(5) };
 
     private static async Task<int?> MeasureDelayAsync(HttpClient client, CancellationToken token)
     {
@@ -101,6 +116,44 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
         }
         catch (Exception ex) when (!token.IsCancellationRequested &&
             ex is HttpRequestException or IOException or OperationCanceledException) { return null; }
+    }
+
+    private static async Task<double?> MeasureDownloadAsync(int port, CancellationToken token)
+    {
+        var minimum = double.PositiveInfinity;
+        for (var trial = 0; trial < 2; trial++)
+        {
+            using var client = CreateProxyClient(port);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(8));
+            try
+            {
+                var offset = (long)trial * DownloadBytes;
+                using var request = new HttpRequestMessage(HttpMethod.Get, DownloadUrl);
+                request.Headers.Range = new RangeHeaderValue(offset, offset + DownloadBytes - 1);
+                request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+                var watch = Stopwatch.StartNew();
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+                if (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentLength != DownloadBytes
+                    || response.Content.Headers.ContentRange is not { Unit: "bytes" } range
+                    || range.From != offset || range.To != offset + DownloadBytes - 1)
+                    return null;
+                await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+                var buffer = new byte[32 * 1024];
+                var remaining = DownloadBytes;
+                while (remaining > 0)
+                {
+                    var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)), deadline.Token);
+                    if (read == 0) return null;
+                    remaining -= read;
+                }
+                var mbps = DownloadBytes * 8 / (Math.Max(.001, watch.Elapsed.TotalSeconds) * 1_000_000);
+                minimum = Math.Min(minimum, mbps);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested &&
+                ex is HttpRequestException or IOException or OperationCanceledException) { return null; }
+        }
+        return Math.Round(minimum, 2, MidpointRounding.ToZero);
     }
 
     private async Task<IPAddress?> WitnessAsync(HttpClient client, CancellationToken token)

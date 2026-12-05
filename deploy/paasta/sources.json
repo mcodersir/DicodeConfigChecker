@@ -3,7 +3,6 @@
   "authorizedChannels": [],
   "subscriptions": [],
   "blockedNetworks": [],
-  "candidateLimit": 160,
-  "parallelism": 8,
+  "parallelism": 24,
   "intervalMinutes": 60
 }

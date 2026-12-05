@@ -64,8 +64,13 @@ local sandbox may deny them even when the configuration passes `sing-box check`.
 Three measured HTTPS requests per candidate go through a dedicated SOCKS route.
 Only a validated public exit address, distinct from the direct address, counts.
 At least two successes with a stable exit are required in each round. The
-finalists repeat all three requests independently and must stay below 400 ms
-in both rounds. Output is sorted by the final median, with a maximum of 20.
+finalists repeat all three requests independently and must stay below 500 ms
+in both rounds. Every collected eligible candidate is checked, except those
+whose endpoints fail public DNS/IP validation. A cycle that exceeds its runtime
+budget does not replace the previous snapshot. Each finalist also downloads two
+512 KiB HTTPS ranges through its test tunnel in sequence. Both must finish, and
+the slower result must reach at least 2 Mbps. Download speed ranks the eligible
+results. The selected top 20 are displayed in ascending order of final median.
 The public report includes aggregate outcomes and per-selected metrics,
 without server addresses, outbound credentials, or raw source content.
 
