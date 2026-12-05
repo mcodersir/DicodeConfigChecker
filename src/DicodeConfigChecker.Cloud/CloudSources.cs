@@ -11,7 +11,7 @@ internal sealed partial class CloudSources(CloudNetwork network)
 {
     internal sealed record Collection(int CompletedSources, int Sources, int Unique, Candidate[] Candidates);
 
-    public async Task<Collection> CollectAsync(string[] channels, SourceSettings settings, CancellationToken token)
+    public async Task<Collection> CollectAsync(string[] channels, SourceSettings settings, CancellationToken token, HttpClient? telegramClient = null)
     {
         var authorized = settings.AuthorizedChannels.Select(ChannelCollector.NormalizeChannel)
             .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -30,7 +30,7 @@ internal sealed partial class CloudSources(CloudNetwork network)
         await Parallel.ForEachAsync(sources, new ParallelOptions { MaxDegreeOfParallelism = 5, CancellationToken = token },
             async (source, ct) =>
             {
-                var body = await FetchAsync(client, source.Url, ct);
+                var body = await FetchAsync(source.Url.Host == "t.me" ? telegramClient ?? client : client, source.Url, ct);
                 if (body is null) return;
                 var text = WebUtility.HtmlDecode(body).Replace("\\u0026", "&");
                 if (source.Url.Host == "t.me" && !text.Contains("tgme_widget_message", StringComparison.OrdinalIgnoreCase))
@@ -61,7 +61,7 @@ internal sealed partial class CloudSources(CloudNetwork network)
         return new(complete, sources.Length, all.Count, eligible.Values.ToArray());
     }
 
-    private static async Task<string?> FetchAsync(HttpClient client, Uri uri, CancellationToken token)
+    internal static async Task<string?> FetchAsync(HttpClient client, Uri uri, CancellationToken token)
     {
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -112,7 +112,7 @@ internal sealed partial class CloudSources(CloudNetwork network)
             : item.Raw.Split('#')[0];
     }
 
-    private static string DecodeSubscription(string body)
+    internal static string DecodeSubscription(string body)
     {
         var text = new string(body.Where(character => !char.IsWhiteSpace(character)).ToArray())
             .Replace('-', '+').Replace('_', '/');
@@ -120,5 +120,5 @@ internal sealed partial class CloudSources(CloudNetwork network)
     }
 
     [GeneratedRegex(@"(?:vmess|vless|trojan|ss|hysteria2|hy2|tuic)://[^\s<>""'`]+", RegexOptions.IgnoreCase)]
-    private static partial Regex Links();
+    internal static partial Regex Links();
 }

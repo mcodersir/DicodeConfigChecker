@@ -51,7 +51,7 @@ internal static class CloudRun
             var network = new CloudNetwork(settings.BlockedNetworks);
             var engine = new CloudBatch(runtimes, network, new Uri("https://api64.ipify.org?format=json"), settings.Parallelism);
             var baseline = await engine.BaselineAsync(active);
-            var collection = await new CloudSources(network).CollectAsync(await File.ReadAllLinesAsync(channelsFile, active), settings, active);
+            var collection = await CollectionTunnel.CollectAsync(network, runtimes, await File.ReadAllLinesAsync(channelsFile, active), settings, active);
             var collectedAt = DateTimeOffset.UtcNow;
             var previouslySelected = (previous?.Subscription ?? "").Split('\n').Select(raw => CloudSources.Parse(raw, "prior"))
                 .OfType<Candidate>().Select(CloudSources.Fingerprint).ToHashSet(StringComparer.Ordinal);
