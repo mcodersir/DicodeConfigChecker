@@ -33,33 +33,16 @@ app.Use(async (context, next) =>
         context.Response.StatusCode = 404;
         return;
     }
-    context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'";
-    context.Response.Headers.XContentTypeOptions = "nosniff";
+    context.Response.Headers.CacheControl = "no-store";
     await next();
 });
-app.UseDefaultFiles();
-app.UseStaticFiles();
 app.MapGet("/healthz", () => Results.Text("ok"));
-app.MapGet("/api/status", async (CancellationToken token) =>
-{
-    var snapshot = await ReadAsync<Publication>(CloudRun.SnapshotFile, token);
-    var health = await ReadAsync<RunHealth>(CloudRun.HealthFile, token);
-    return Results.Json(new
-    {
-        stale = IsStale(snapshot, health),
-        stats = snapshot?.Stats,
-        report = snapshot?.Report ?? [],
-        history = snapshot?.History ?? [],
-        error = health?.Error
-    });
-});
 app.MapGet("/api/publication", async (HttpContext context, CancellationToken token) =>
 {
     var authorization = context.Request.Headers.Authorization.ToString();
     if (string.IsNullOrEmpty(publishKey) || !CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes("Bearer " + publishKey), Encoding.UTF8.GetBytes(authorization)))
-        return Results.Unauthorized();
-    context.Response.Headers.CacheControl = "no-store";
+        return Results.NotFound();
     var snapshot = await ReadAsync<Publication>(CloudRun.SnapshotFile, token);
     var health = await ReadAsync<RunHealth>(CloudRun.HealthFile, token);
     return IsStale(snapshot, health) ? Results.StatusCode(503) : Results.Json(snapshot);
