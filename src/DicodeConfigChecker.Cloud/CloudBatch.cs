@@ -62,26 +62,45 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
 
     private async Task<Observation?> ProbeAsync(int port, IPAddress baseline, CancellationToken token)
     {
-        var hits = new List<(int Latency, IPAddress Address)>();
+        var hits = new List<int>();
         for (var attempt = 0; attempt < Observation.Attempts; attempt++)
         {
-            using var client = new HttpClient(new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                UseProxy = true,
-                Proxy = new WebProxy($"socks5://127.0.0.1:{port}"),
-                ConnectTimeout = TimeSpan.FromSeconds(5)
-            }) { Timeout = TimeSpan.FromSeconds(6) };
-            var watch = Stopwatch.StartNew();
-            var address = await WitnessAsync(client, token);
-            if (address is not null && !address.Equals(baseline))
-                hits.Add(((int)Math.Max(1, watch.ElapsedMilliseconds), address));
+            using var client = CreateProxyClient(port);
+            var delay = await MeasureDelayAsync(client, token);
+            if (delay is not null) hits.Add(delay.Value);
         }
-        var stable = hits.GroupBy(hit => hit.Address).OrderByDescending(group => group.Count()).FirstOrDefault();
-        if (stable is null || stable.Count() < 2) return null;
-        var ms = stable.Select(hit => hit.Latency).Order().ToArray();
+        if (hits.Count < 2) return null;
+
+        using var verifier = CreateProxyClient(port);
+        var exitAddress = await WitnessAsync(verifier, token);
+        if (exitAddress is null || exitAddress.Equals(baseline)) return null;
+
+        var ms = hits.Order().ToArray();
         var median = (ms[(ms.Length - 1) / 2] + ms[ms.Length / 2] + 1) / 2;
-        return new(median, (int)Math.Round(ms.Average()), ms[^1] - ms[0], ms.Length, stable.Key);
+        return new(median, (int)Math.Round(ms.Average()), ms[^1] - ms[0], ms.Length, exitAddress);
+    }
+
+    private static HttpClient CreateProxyClient(int port) => new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        UseProxy = true,
+        Proxy = new WebProxy($"socks5://127.0.0.1:{port}"),
+        ConnectTimeout = TimeSpan.FromSeconds(5)
+    }) { Timeout = TimeSpan.FromSeconds(6) };
+
+    private static async Task<int?> MeasureDelayAsync(HttpClient client, CancellationToken token)
+    {
+        try
+        {
+            var watch = Stopwatch.StartNew();
+            using var response = await client.GetAsync("https://www.gstatic.com/generate_204",
+                HttpCompletionOption.ResponseHeadersRead, token);
+            return response.StatusCode == HttpStatusCode.NoContent
+                ? (int)Math.Max(1, watch.ElapsedMilliseconds)
+                : null;
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested &&
+            ex is HttpRequestException or IOException or OperationCanceledException) { return null; }
     }
 
     private async Task<IPAddress?> WitnessAsync(HttpClient client, CancellationToken token)
