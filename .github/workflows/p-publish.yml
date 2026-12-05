@@ -8,7 +8,7 @@ on:
       - .github/workflows/p-publish.yml
       - scripts/p/**
   schedule:
-    - cron: '29 * * * *'
+    - cron: '14,29,44,59 * * * *'
 
 permissions: {}
 concurrency:
