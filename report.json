@@ -1,15 +1,1 @@
-[
-  {
-    "name": "🇩🇪 t.me/dicodeir - 1",
-    "protocol": "ss",
-    "country": "DE",
-    "medianMs": 407,
-    "averageMs": 467,
-    "spreadMs": 192,
-    "successes": 3,
-    "attempts": 3,
-    "finalMedianMs": 407,
-    "finalSuccesses": 3,
-    "downloadMbps": 5.33
-  }
-]
+[]
