@@ -28,5 +28,95 @@
     "selected": 6,
     "averageMs": 315.7,
     "successRate": 0.09740259740259741
+  },
+  {
+    "checkedAt": "2026-12-06T01:43:26.642804+00:00",
+    "selected": 1,
+    "averageMs": 407,
+    "successRate": 0.1063933626159102
+  },
+  {
+    "checkedAt": "2026-12-06T02:01:04.4497826+00:00",
+    "selected": 1,
+    "averageMs": 354,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T02:12:40.7432925+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T02:20:41.0276634+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T03:13:45.5438222+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T04:16:33.9309782+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T05:13:08.2267396+00:00",
+    "selected": 1,
+    "averageMs": 399,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T06:19:50.1435781+00:00",
+    "selected": 2,
+    "averageMs": 399,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T07:17:16.1245257+00:00",
+    "selected": 1,
+    "averageMs": 481,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T08:17:26.7307593+00:00",
+    "selected": 1,
+    "averageMs": 491,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T09:13:48.4363956+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T10:15:38.8529235+00:00",
+    "selected": 1,
+    "averageMs": 478,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T11:15:55.7233427+00:00",
+    "selected": 2,
+    "averageMs": 477,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T12:15:45.724672+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T13:16:25.236042+00:00",
+    "selected": 2,
+    "averageMs": 359,
+    "successRate": 0.10636740668455721
   }
 ]
