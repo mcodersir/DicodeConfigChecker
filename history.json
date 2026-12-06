@@ -118,5 +118,23 @@
     "selected": 2,
     "averageMs": 359,
     "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T13:55:04.4252989+00:00",
+    "selected": 7,
+    "averageMs": 421.4,
+    "successRate": 0.10199444584700833
+  },
+  {
+    "checkedAt": "2026-12-06T15:27:39.9284907+00:00",
+    "selected": 1,
+    "averageMs": 368,
+    "successRate": 0.06567314978529931
+  },
+  {
+    "checkedAt": "2026-12-06T17:25:05.9452391+00:00",
+    "selected": 7,
+    "averageMs": 392.6,
+    "successRate": 0.06542056074766354
   }
 ]

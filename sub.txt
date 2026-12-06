@@ -1,2 +1,7 @@
-vless://9cb270cb-c2c2-4a1b-bd89-6da68541f51f@104.194.145.26:35546?security=none&encryption=none&headerType=none&type=tcp#%F0%9F%87%BA%F0%9F%87%B8%20t.me%2Fdicodeir%20-%201
-vless://077e622e-8903-4a8e-a544-406a9aab321c@comfol.banfuna.ir:54442?encryption=none&security=tls&type=ws&headerType=none&path=%2F&host=tl3.tavqila.ir&sni=tl3.tavqila.ir&fp=chrome#%F0%9F%87%A6%F0%9F%87%B9%20t.me%2Fdicodeir%20-%202
+ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6OHlPM0FOV2VmdXVHczFsUktYRUNRQTFGRWh4bFdGVjJwcFFNY0JhWm81WT0=@3.72.1.172:443#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%201
+ss://MjAyMi1ibGFrZTMtYWVzLTEyOC1nY206MUp2bG10VDR2OHkxeUdjekR0VDZXdz09OlNNUUUvRGhzeDR3OUlMSUg3Wi9PcFE9PQ@nl.de-smart.rehan-iogsar.ir:4680#%F0%9F%87%AB%F0%9F%87%AE%20t.me%2Fdicodeir%20-%202
+ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6Q2cyRHc0T2hkQlpocWJlTzlaVEEzZy9Hay9BdnNyWVpHaEFKZUduUUl4ND0=@18.132.38.183:443#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%203
+ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6OHlPM0FOV2VmdXVHczFsUktYRUNRQTFGRWh4bFdGVjJwcFFNY0JhWm81WT0=@3.71.255.46:443#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%204
+ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6MEY4R2hIL2pEMjdPaStmYVYweHc0Y05jdjdWVlNhWHI1WldkVXhFZVBoRT0=@34.244.173.48:443#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%205
+ss://MjAyMi1ibGFrZTMtYWVzLTEyOC1nY206MUp2bG10VDR2OHkxeUdjekR0VDZXdz09OlNNUUUvRGhzeDR3OUlMSUg3Wi9PcFE9PQ@de-smart.rehan-iogsar.ir:4680#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%206
+ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6OHlPM0FOV2VmdXVHczFsUktYRUNRQTFGRWh4bFdGVjJwcFFNY0JhWm81WT0=@3.66.163.123:443#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%207
