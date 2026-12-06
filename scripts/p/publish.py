@@ -45,7 +45,7 @@ def validate(bundle, now):
     require(not subscription or subscription.endswith("\n"))
     require(base64.b64encode(subscription.encode()).decode() == base64_text)
     lines = subscription.splitlines()
-    require(len(lines) <= 20 and len(set(lines)) == len(rows) == len(lines) == stats["selected"])
+    require(1 <= len(lines) <= 20 and len(set(lines)) == len(rows) == len(lines) == stats["selected"])
     checked = dt.datetime.fromisoformat(stats["checkedAt"])
     next_check = dt.datetime.fromisoformat(stats["nextCheckAt"])
     require(checked <= now + dt.timedelta(minutes=3) and now <= next_check + dt.timedelta(minutes=15))

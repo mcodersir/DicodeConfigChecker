@@ -78,11 +78,12 @@ class PublicationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.bundle, self.now)
 
-    def test_valid_empty(self):
+    def test_empty_cannot_replace_subscription(self):
         self.bundle["stats"]["selected"] = 0
         self.bundle["report"] = []
         self.set_subscription("")
-        self.assertEqual(validate(self.bundle, self.now)["sub.txt"], "")
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
 
 
 if __name__ == "__main__":
