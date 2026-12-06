@@ -4,5 +4,5 @@
   "subscriptions": [],
   "blockedNetworks": [],
   "parallelism": 24,
-  "intervalMinutes": 60
+  "intervalMinutes": 360
 }

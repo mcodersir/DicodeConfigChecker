@@ -44,9 +44,9 @@ local sandbox may deny them even when the configuration passes `sing-box check`.
   IPv6 ranges in the form `startIP,endIP,CC`. Apply its attribution terms when
   deployed. Unknown country displays 🌐. The country input is the exit IP
   returned through the validated tunnel.
-- Configure Paasta Cron once per hour in Tehran by default. Change
+- Configure Paasta Cron every six hours (`0 */6 * * *`) by default. Change
   `intervalMinutes` alongside the Paasta Cron configuration when changing the
-  period. GitHub's polling schedule is hourly by default and can also be
+  period. GitHub's publication polling runs every 15 minutes and can also be
   changed in the workflow. One-off Paasta runs and manual GitHub publication
   are independent.
 - Set one random read-only `DICODE_READ_KEY` in the web workload and the matching

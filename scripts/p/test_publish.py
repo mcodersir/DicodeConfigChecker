@@ -35,8 +35,25 @@ class PublicationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.bundle, self.now)
 
-    def test_download_below_floor(self):
+    def test_slow_download_is_eligible(self):
         self.bundle["report"][0]["downloadMbps"] = 0.49
+        validate(self.bundle, self.now)
+
+    def test_rank_by_download_speed(self):
+        self.bundle["stats"]["selected"] = 2
+        first = self.bundle["report"][0]
+        second = dict(first, name=first["name"].replace("- 1", "- 2"), medianMs=30, finalMedianMs=30,
+                      downloadMbps=0.49)
+        self.bundle["report"].append(second)
+        line = self.bundle["subscription"]
+        self.set_subscription(line + line.replace("example.org", "example.net").replace("-%201", "-%202"))
+        validate(self.bundle, self.now)
+        second["downloadMbps"] = 8.0
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
+
+    def test_missing_download(self):
+        self.bundle["report"][0]["downloadMbps"] = 0
         with self.assertRaises(ValueError):
             validate(self.bundle, self.now)
 

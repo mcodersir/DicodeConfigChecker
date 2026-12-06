@@ -11,7 +11,7 @@ internal sealed record Observation(int MedianMs, int AverageMs, int SpreadMs, in
 
 internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, Uri witness, int parallelism)
 {
-    private const int DownloadBytes = 512 * 1024;
+    private const int DownloadBytes = 256 * 1024;
     private static readonly Uri DownloadUrl = new("https://builds.dotnet.microsoft.com/dotnet/Sdk/8.0.419/dotnet-sdk-8.0.419-linux-x64.tar.gz");
 
     public async Task<IPAddress> BaselineAsync(CancellationToken token)
@@ -59,16 +59,24 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
                         try { return (candidate, await ProbeAsync(session.Ports[candidate], baseline, token)); }
                         finally { gate.Release(); }
                     }));
-                    foreach (var (candidate, sample) in samples)
+                    using var downloads = new SemaphoreSlim(Math.Min(4, parallelism));
+                    var completed = await Task.WhenAll(samples.Select(async entry =>
                     {
+                        var (candidate, sample) = entry;
                         if (validateDownload && sample is { MedianMs: < CloudRun.MaximumDelayMs }
                             && (expectedExit is null || expectedExit[candidate].Equals(sample.ExitIp)))
                         {
-                            var download = await MeasureDownloadAsync(session.Ports[candidate], token);
-                            output[candidate] = sample with { DownloadMbps = download };
+                            await downloads.WaitAsync(token);
+                            try
+                            {
+                                var download = await MeasureDownloadAsync(session.Ports[candidate], token);
+                                return (candidate, sample with { DownloadMbps = download });
+                            }
+                            finally { downloads.Release(); }
                         }
-                        else output[candidate] = validateDownload ? null : sample;
-                    }
+                        return (candidate, validateDownload ? null : sample);
+                    }));
+                    foreach (var (candidate, sample) in completed) output[candidate] = sample;
                     onPageCompleted?.Invoke(output);
                 }
             }
@@ -122,40 +130,35 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
 
     private static async Task<double?> MeasureDownloadAsync(int port, CancellationToken token)
     {
-        var minimum = double.PositiveInfinity;
-        for (var trial = 0; trial < 2; trial++)
+        using var client = CreateProxyClient(port);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        try
         {
-            using var client = CreateProxyClient(port);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(12));
-            try
+            const long offset = 0;
+            using var request = new HttpRequestMessage(HttpMethod.Get, DownloadUrl);
+            request.Headers.Range = new RangeHeaderValue(offset, offset + DownloadBytes - 1);
+            request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+            var watch = Stopwatch.StartNew();
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            if (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentLength != DownloadBytes
+                || response.Content.Headers.ContentRange is not { Unit: "bytes" } range
+                || range.From != offset || range.To != offset + DownloadBytes - 1)
+                return null;
+            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+            var buffer = new byte[32 * 1024];
+            var remaining = DownloadBytes;
+            while (remaining > 0)
             {
-                var offset = (long)trial * DownloadBytes;
-                using var request = new HttpRequestMessage(HttpMethod.Get, DownloadUrl);
-                request.Headers.Range = new RangeHeaderValue(offset, offset + DownloadBytes - 1);
-                request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-                var watch = Stopwatch.StartNew();
-                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-                if (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentLength != DownloadBytes
-                    || response.Content.Headers.ContentRange is not { Unit: "bytes" } range
-                    || range.From != offset || range.To != offset + DownloadBytes - 1)
-                    return null;
-                await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-                var buffer = new byte[32 * 1024];
-                var remaining = DownloadBytes;
-                while (remaining > 0)
-                {
-                    var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)), deadline.Token);
-                    if (read == 0) return null;
-                    remaining -= read;
-                }
-                var mbps = DownloadBytes * 8 / (Math.Max(.001, watch.Elapsed.TotalSeconds) * 1_000_000);
-                minimum = Math.Min(minimum, mbps);
+                var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)), deadline.Token);
+                if (read == 0) return null;
+                remaining -= read;
             }
-            catch (Exception ex) when (!token.IsCancellationRequested &&
-                ex is HttpRequestException or IOException or OperationCanceledException) { return null; }
+            var mbps = DownloadBytes * 8 / (Math.Max(.001, watch.Elapsed.TotalSeconds) * 1_000_000);
+            return Math.Max(0.01, Math.Round(mbps, 2));
         }
-        return Math.Round(minimum, 2, MidpointRounding.ToZero);
+        catch (Exception ex) when (!token.IsCancellationRequested &&
+            ex is HttpRequestException or IOException or OperationCanceledException) { return null; }
     }
 
     private async Task<IPAddress?> WitnessAsync(HttpClient client, CancellationToken token)

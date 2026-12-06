@@ -77,6 +77,17 @@ jobs:
       - name: Publish the five files in one commit
         run: |
           set -euo pipefail
+          # A delayed poll must never replay an already published or older cycle.
+          if [ -f stats.json ] && ! python3 -c '
+          import datetime, json, sys
+          from pathlib import Path
+          def checked(file):
+              return datetime.datetime.fromisoformat(json.loads(Path(file).read_text())["checkedAt"])
+          sys.exit(0 if checked(sys.argv[1]) > checked(sys.argv[2]) else 10)
+          ' "$RUNNER_TEMP/p-validated/stats.json" stats.json; then
+            echo 'Publication timestamp could not advance.'
+            exit 0
+          fi
           files=(sub.txt sub_base64.txt report.json stats.json history.json)
           for file in "${files[@]}"; do
             cp -- "$RUNNER_TEMP/p-validated/$file" "$file"

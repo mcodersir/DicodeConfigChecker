@@ -26,10 +26,10 @@ internal static class CloudRun
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public const string SnapshotFile = "publication.json";
     public const string CheckpointFile = "checkpoint.json";
-    public const string CollectionCacheFile = "collection-cache.json";
+    public const string CollectionCacheFile = "collection-cache-public-v2.json";
     public const string HealthFile = "run-health.json";
     internal const int MaximumDelayMs = 500;
-    internal const double MinimumDownloadMbps = 0.5;
+    internal const double MinimumDownloadMbps = 0.01;
     internal static readonly TimeSpan OutcomeTtl = TimeSpan.FromHours(48);
 
     public static async Task RunAsync(string data, string settingsFile, string channelsFile, CancellationToken token)
@@ -40,11 +40,6 @@ internal static class CloudRun
             ?? throw new InvalidOperationException("settings_missing");
         if (settings.IntervalMinutes is < 15 or > 1440 || settings.Parallelism is < 1 or > 24)
             throw new InvalidOperationException("settings_out_of_range");
-        var extra = Environment.GetEnvironmentVariable("DICODE_TELEGRAM_SUB_URL");
-        if (!string.IsNullOrWhiteSpace(extra) && Uri.TryCreate(extra, UriKind.Absolute, out var extraUri)
-            && CloudSources.ValidEndpoint(extraUri) && !settings.Subscriptions.Contains(extra))
-            settings = settings with { Subscriptions = [.. settings.Subscriptions, extra] };
-
         var started = DateTimeOffset.UtcNow;
         Directory.CreateDirectory(data);
         using var runLock = new FileStream(Path.Combine(data, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -142,18 +137,22 @@ internal static class CloudRun
             var belowThreshold = outcomes.Count(pair => pair.Value is { MedianMs: < MaximumDelayMs });
             var finalists = outcomes.Where(pair => pair.Value is { MedianMs: < MaximumDelayMs })
                 .Select(pair => pair.Key).ToArray();
-            var verified = await engine.RunAsync(finalists, baseline, active, validateDownload: true,
-                expectedExit: finalists.ToDictionary(candidate => candidate, candidate => outcomes[candidate]!.ExitIp));
+            var finalPins = new Candidate?[finalists.Length];
+            await Parallel.ForEachAsync(Enumerable.Range(0, finalists.Length),
+                new ParallelOptions { CancellationToken = active, MaxDegreeOfParallelism = 12 },
+                async (index, ct) => finalPins[index] = await network.PinAsync(finalists[index], ct));
+            var finalOriginals = new Dictionary<Candidate, Candidate>();
+            for (var index = 0; index < finalPins.Length; index++)
+                if (finalPins[index] is { } candidate) finalOriginals[candidate] = finalists[index];
+            var verified = await engine.RunAsync(finalOriginals.Keys.ToArray(), baseline, active, validateDownload: true);
             var selected = verified
                 .Where(pair => pair.Value is { MedianMs: < MaximumDelayMs, DownloadMbps: >= MinimumDownloadMbps })
-                .Select(pair => (Candidate: pair.Key, Score: outcomes[pair.Key]!, Final: pair.Value!))
-                .OrderBy(row => row.Final.MedianMs)
-                .ThenByDescending(row => row.Final.DownloadMbps)
+                .Select(pair => (Candidate: finalOriginals[pair.Key], Score: outcomes[finalOriginals[pair.Key]]!, Final: pair.Value!))
+                .OrderByDescending(row => row.Final.DownloadMbps)
+                .ThenBy(row => row.Final.MedianMs)
                 .ThenByDescending(row => row.Final.Successes)
                 .DistinctBy(row => (row.Candidate.Protocol, row.Candidate.Host.ToLowerInvariant(), row.Candidate.Port))
-                .Take(20)
-                .OrderBy(row => row.Final.MedianMs)
-                .ThenByDescending(row => row.Final.DownloadMbps).ToArray();
+                .Take(20).ToArray();
 
             var database = new CountryDatabase(geoFile);
             var rows = new List<SelectedProfile>();
@@ -184,17 +183,9 @@ internal static class CloudRun
             var history = (previous?.History ?? []).Append(new(checkedAt, stats.Selected, stats.AverageMs, stats.SuccessRate))
                 .TakeLast(96).ToArray();
             var snapshot = new Publication(stats, rows.ToArray(), history, sub, Convert.ToBase64String(Encoding.UTF8.GetBytes(sub)));
+            active.ThrowIfCancellationRequested();
             await WriteAtomicAsync(snapshotPath, snapshot);
-            var keep = fingerprints.Values.ToHashSet(StringComparer.Ordinal);
-            checkpoint = checkpoint with
-            {
-                UpdatedAt = DateTimeOffset.UtcNow,
-                Healthy = checkpoint.Healthy.Where(pair => keep.Contains(pair.Key))
-                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-                Failed = checkpoint.Failed.Where(pair => keep.Contains(pair.Key))
-                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
-            };
-            await WriteAtomicAsync(checkpointPath, checkpoint);
+            File.Delete(checkpointPath);
             await WriteAtomicAsync(Path.Combine(data, HealthFile), new RunHealth(checkedAt, null));
             Console.WriteLine($"Cycle complete. Collected {stats.Collected}, tested {stats.Tested}, selected {stats.Selected}.");
         }
