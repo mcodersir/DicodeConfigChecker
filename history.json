@@ -46,5 +46,11 @@
     "selected": 0,
     "averageMs": null,
     "successRate": 0.10636740668455721
+  },
+  {
+    "checkedAt": "2026-12-06T02:20:41.0276634+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.10636740668455721
   }
 ]
