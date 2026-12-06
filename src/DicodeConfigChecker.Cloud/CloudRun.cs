@@ -29,7 +29,7 @@ internal static class CloudRun
     public const string CollectionCacheFile = "collection-cache.json";
     public const string HealthFile = "run-health.json";
     internal const int MaximumDelayMs = 500;
-    internal const double MinimumDownloadMbps = 2;
+    internal const double MinimumDownloadMbps = 0.5;
     internal static readonly TimeSpan OutcomeTtl = TimeSpan.FromHours(48);
 
     public static async Task RunAsync(string data, string settingsFile, string channelsFile, CancellationToken token)
@@ -147,9 +147,9 @@ internal static class CloudRun
             var selected = verified
                 .Where(pair => pair.Value is { MedianMs: < MaximumDelayMs, DownloadMbps: >= MinimumDownloadMbps })
                 .Select(pair => (Candidate: pair.Key, Score: outcomes[pair.Key]!, Final: pair.Value!))
-                .OrderByDescending(row => row.Final.DownloadMbps)
+                .OrderBy(row => row.Final.MedianMs)
+                .ThenByDescending(row => row.Final.DownloadMbps)
                 .ThenByDescending(row => row.Final.Successes)
-                .ThenBy(row => row.Final.MedianMs)
                 .DistinctBy(row => (row.Candidate.Protocol, row.Candidate.Host.ToLowerInvariant(), row.Candidate.Port))
                 .Take(20)
                 .OrderBy(row => row.Final.MedianMs)

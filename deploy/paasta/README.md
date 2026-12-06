@@ -69,8 +69,9 @@ in both rounds. Every collected eligible candidate is checked, except those
 whose endpoints fail public DNS/IP validation. A cycle that exceeds its runtime
 budget does not replace the previous snapshot. Each finalist also downloads two
 512 KiB HTTPS ranges through its test tunnel in sequence. Both must finish, and
-the slower result must reach at least 2 Mbps. Download speed ranks the eligible
-results. The selected top 20 are displayed in ascending order of final median.
+the slower result must reach at least 0.5 Mbps. Finalists are ranked primarily by
+median latency with download speed as the tiebreaker; the selected top 20 are
+displayed in ascending order of final median.
 The public report includes aggregate outcomes and per-selected metrics,
 without server addresses, outbound credentials, or raw source content.
 

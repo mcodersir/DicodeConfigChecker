@@ -36,7 +36,7 @@ class PublicationTest(unittest.TestCase):
             validate(self.bundle, self.now)
 
     def test_download_below_floor(self):
-        self.bundle["report"][0]["downloadMbps"] = 1.99
+        self.bundle["report"][0]["downloadMbps"] = 0.49
         with self.assertRaises(ValueError):
             validate(self.bundle, self.now)
 

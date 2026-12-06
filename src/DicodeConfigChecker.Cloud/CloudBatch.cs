@@ -127,7 +127,7 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
         {
             using var client = CreateProxyClient(port);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(8));
+            deadline.CancelAfter(TimeSpan.FromSeconds(12));
             try
             {
                 var offset = (long)trial * DownloadBytes;

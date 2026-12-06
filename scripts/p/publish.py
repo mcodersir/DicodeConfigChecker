@@ -68,7 +68,7 @@ def validate(bundle, now):
         require(type(median) is int and last <= median == row["finalMedianMs"] < 500 and median >= 1)
         require(row["attempts"] == 3 and row["successes"] in [2, 3] and row["finalSuccesses"] in [2, 3])
         speed = row["downloadMbps"]
-        require(type(speed) in (int, float) and math.isfinite(speed) and speed >= 2.0)
+        require(type(speed) in (int, float) and math.isfinite(speed) and speed >= 0.5)
         last = median
     require(1 <= len(history) <= 96 and history[-1]["checkedAt"] == stats["checkedAt"])
     return {
