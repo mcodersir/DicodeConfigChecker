@@ -28,6 +28,7 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.W
 var app = builder.Build();
 var expectedHost = Environment.GetEnvironmentVariable("DICODE_PUBLIC_HOST");
 var publishKey = Environment.GetEnvironmentVariable("DICODE_READ_KEY");
+var statusHash = ReadTriggerHash(Environment.GetEnvironmentVariable("DICODE_STATUS_SHA256"));
 var triggerHash = ReadTriggerHash(Environment.GetEnvironmentVariable("DICODE_TRIGGER_SHA256"));
 var triggerLock = new object();
 Process? manualWorker = null;
@@ -45,9 +46,14 @@ app.Use(async (context, next) =>
     await next();
 });
 app.MapGet("/healthz", () => Results.Text("ok"));
+app.MapGet("/healch", () => Results.Text(StatusPage.FormHtml(), "text/html"));
+app.MapGet("/healch/{code}", (string code) => Results.Text(
+    StatusAuthorized(code, statusHash) ? StatusPage.DashboardHtml(code) : StatusPage.FormHtml(), "text/html"));
+app.MapGet("/healch/data/{code}", async (string code, CancellationToken token) => StatusAuthorized(code, statusHash)
+    ? Results.Json(await StatusPage.BuildDataAsync(data, token), CloudRun.Json) : Results.NotFound());
 app.MapGet("/ping/{secret}", (string secret) =>
 {
-    if (triggerHash is null || secret.Length != 64 || !CryptographicOperations.FixedTimeEquals(
+    if (triggerHash is null || secret.Length is < 16 or > 128 || !CryptographicOperations.FixedTimeEquals(
             triggerHash, SHA256.HashData(Encoding.UTF8.GetBytes(secret))))
         return Results.NotFound();
 
@@ -108,6 +114,12 @@ static byte[]? ReadTriggerHash(string? value)
     if (value is not { Length: 64 }) return null;
     try { return Convert.FromHexString(value); }
     catch (FormatException) { return null; }
+}
+
+static bool StatusAuthorized(string code, byte[]? expected)
+{
+    if (expected is null || code.Length is < 4 or > 128) return false;
+    return CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(Encoding.UTF8.GetBytes(code)));
 }
 
 static bool IsWorkerRunning(string data)

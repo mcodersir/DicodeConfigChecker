@@ -74,8 +74,11 @@ internal static class CloudRun
                 ?? Path.Combine(AppContext.BaseDirectory, "country.csv");
             var collectionCachePath = Path.Combine(data, CollectionCacheFile);
             var cache = await LoadCollectionCacheAsync(collectionCachePath, active);
+            var collectionTtl = double.TryParse(Environment.GetEnvironmentVariable("DICODE_COLLECTION_TTL_HOURS"),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+                out var collectionTtlHours) ? TimeSpan.FromHours(collectionTtlHours) : TimeSpan.FromHours(12);
             var useCache = cache is not null
-                && DateTimeOffset.UtcNow - cache.UpdatedAt < TimeSpan.FromMinutes(2 * settings.IntervalMinutes)
+                && DateTimeOffset.UtcNow - cache.UpdatedAt < collectionTtl
                 && cache.Raw.Length > 0;
             CloudSources.Collection collection;
             DateTimeOffset collectedAt;
