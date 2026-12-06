@@ -219,7 +219,9 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: actions/setup-go@v6
         with: { go-version: '1.25.8' }
-      - uses: android-actions/setup-android@v3
+      # setup-android@v3 is broken on current runner images (tries to install the
+      # removed legacy 'tools' package). The preinstalled runner SDK + sdkmanager
+      # in the next step cover everything this job needs.
       - name: Install SDK and NDK
         run: |
           yes | sdkmanager --licenses >/dev/null || true
