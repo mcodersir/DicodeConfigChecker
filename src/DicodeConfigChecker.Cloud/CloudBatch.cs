@@ -22,7 +22,8 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
 
     public async Task<Dictionary<Candidate, Observation?>> RunAsync(
         Candidate[] candidates, IPAddress baseline, CancellationToken token, bool validateDownload = false,
-        IReadOnlyDictionary<Candidate, IPAddress>? expectedExit = null)
+        IReadOnlyDictionary<Candidate, IPAddress>? expectedExit = null,
+        Action<IReadOnlyDictionary<Candidate, Observation?>>? onPageCompleted = null)
     {
         var output = new Dictionary<Candidate, Observation?>();
         foreach (var group in candidates.GroupBy(item => item.Runtime))
@@ -42,7 +43,7 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
                 }
                 catch (Exception ex) when (!token.IsCancellationRequested && ex is InvalidOperationException or OperationCanceledException)
                 {
-                    if (page.Length == 1) { output[page[0]] = null; return; }
+                    if (page.Length == 1) { output[page[0]] = null; onPageCompleted?.Invoke(output); return; }
                     var middle = page.Length / 2;
                     await RunPageAsync(kind, path, page[..middle]);
                     await RunPageAsync(kind, path, page[middle..]);
@@ -68,6 +69,7 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
                         }
                         else output[candidate] = validateDownload ? null : sample;
                     }
+                    onPageCompleted?.Invoke(output);
                 }
             }
         }

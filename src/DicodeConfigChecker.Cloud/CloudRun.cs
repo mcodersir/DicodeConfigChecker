@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -13,14 +14,23 @@ internal sealed record CloudStats(DateTimeOffset CheckedAt, DateTimeOffset Colle
 internal sealed record Publication(CloudStats Stats, SelectedProfile[] Report, HistoryPoint[] History,
     string Subscription, string SubscriptionBase64);
 internal sealed record RunHealth(DateTimeOffset UpdatedAt, string? Error);
+internal sealed record CheckpointEntry(int MedianMs, int AverageMs, int SpreadMs, int Successes,
+    string ExitIp, double? DownloadMbps, DateTimeOffset TestedAt);
+internal sealed record CheckpointState(DateTimeOffset UpdatedAt,
+    Dictionary<string, CheckpointEntry> Healthy, Dictionary<string, DateTimeOffset> Failed);
+internal sealed record CollectionCache(DateTimeOffset UpdatedAt, int Sources, int CompletedSources,
+    int Unique, string[] Raw);
 
 internal static class CloudRun
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public const string SnapshotFile = "publication.json";
+    public const string CheckpointFile = "checkpoint.json";
+    public const string CollectionCacheFile = "collection-cache.json";
+    public const string HealthFile = "run-health.json";
     internal const int MaximumDelayMs = 500;
     internal const double MinimumDownloadMbps = 2;
-    public const string HealthFile = "run-health.json";
+    internal static readonly TimeSpan OutcomeTtl = TimeSpan.FromHours(48);
 
     public static async Task RunAsync(string data, string settingsFile, string channelsFile, CancellationToken token)
     {
@@ -30,6 +40,10 @@ internal static class CloudRun
             ?? throw new InvalidOperationException("settings_missing");
         if (settings.IntervalMinutes is < 15 or > 1440 || settings.Parallelism is < 1 or > 24)
             throw new InvalidOperationException("settings_out_of_range");
+        var extra = Environment.GetEnvironmentVariable("DICODE_TELEGRAM_SUB_URL");
+        if (!string.IsNullOrWhiteSpace(extra) && Uri.TryCreate(extra, UriKind.Absolute, out var extraUri)
+            && CloudSources.ValidEndpoint(extraUri) && !settings.Subscriptions.Contains(extra))
+            settings = settings with { Subscriptions = [.. settings.Subscriptions, extra] };
 
         var started = DateTimeOffset.UtcNow;
         Directory.CreateDirectory(data);
@@ -37,6 +51,9 @@ internal static class CloudRun
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(TimeSpan.FromMinutes(55));
         var active = budget.Token;
+        var checkpointPath = Path.Combine(data, CheckpointFile);
+        var checkpoint = await LoadCheckpointAsync(checkpointPath, active);
+        var progressSaved = false;
         try
         {
             var runtimes = new RuntimeLocator();
@@ -52,19 +69,73 @@ internal static class CloudRun
             var network = new CloudNetwork(settings.BlockedNetworks);
             var engine = new CloudBatch(runtimes, network, new Uri("https://api64.ipify.org?format=json"), settings.Parallelism);
             var baseline = await engine.BaselineAsync(active);
-            var collection = await CollectionTunnel.CollectAsync(network, runtimes, await File.ReadAllLinesAsync(channelsFile, active), settings, active);
-            var collectedAt = DateTimeOffset.UtcNow;
+            var geoFile = await GeoIpUpdater.EnsureAsync(network, data, active)
+                ?? Environment.GetEnvironmentVariable("DICODE_GEOIP_CSV")
+                ?? Path.Combine(AppContext.BaseDirectory, "country.csv");
+            var collectionCachePath = Path.Combine(data, CollectionCacheFile);
+            var cache = await LoadCollectionCacheAsync(collectionCachePath, active);
+            var useCache = cache is not null
+                && DateTimeOffset.UtcNow - cache.UpdatedAt < TimeSpan.FromMinutes(2 * settings.IntervalMinutes)
+                && cache.Raw.Length > 0;
+            CloudSources.Collection collection;
+            DateTimeOffset collectedAt;
+            if (useCache)
+            {
+                var cached = cache!.Raw.Select(raw => CloudSources.Parse(raw, "cache")).OfType<Candidate>().ToArray();
+                collection = new(cache.CompletedSources, cache.Sources, cache.Unique, cached);
+                collectedAt = cache.UpdatedAt;
+                Console.WriteLine($"Cached collection reused ({cached.Length} candidates from {cache.UpdatedAt:u}).");
+            }
+            else
+            {
+                collection = await CollectionTunnel.CollectAsync(network, runtimes,
+                    await File.ReadAllLinesAsync(channelsFile, active), settings, active);
+                collectedAt = DateTimeOffset.UtcNow;
+                await WriteAtomicAsync(collectionCachePath, new CollectionCache(collectedAt, collection.Sources,
+                    collection.CompletedSources, collection.Unique, collection.Candidates.Select(item => item.Raw).ToArray()));
+            }
             var previouslySelected = (previous?.Subscription ?? "").Split('\n').Select(raw => CloudSources.Parse(raw, "prior"))
                 .OfType<Candidate>().Select(CloudSources.Fingerprint).ToHashSet(StringComparer.Ordinal);
             var candidates = collection.Candidates
                 .OrderByDescending(item => previouslySelected.Contains(CloudSources.Fingerprint(item)))
                 .ThenBy(item => OrderKey(item, started), StringComparer.Ordinal).ToArray();
-            var pinned = new Candidate?[candidates.Length];
-            await Parallel.ForEachAsync(candidates.Select((item, index) => (item, index)),
+            var fingerprints = candidates.ToDictionary(item => item, CloudSources.Fingerprint);
+            var outcomes = new Dictionary<Candidate, Observation?>();
+            foreach (var (item, fingerprint) in fingerprints)
+            {
+                if (checkpoint.Healthy.TryGetValue(fingerprint, out var entry)) outcomes[item] = Reconstruct(entry);
+                else if (checkpoint.Failed.ContainsKey(fingerprint)) outcomes[item] = null;
+            }
+            var untested = candidates.Where(item => !outcomes.ContainsKey(item)).ToArray();
+            var pinned = new Candidate?[untested.Length];
+            await Parallel.ForEachAsync(untested.Select((item, index) => (item, index)),
                 new ParallelOptions { CancellationToken = active, MaxDegreeOfParallelism = 12 },
                 async (entry, ct) => pinned[entry.index] = await network.PinAsync(entry.item, ct));
-
-            var outcomes = await engine.RunAsync(pinned.OfType<Candidate>().ToArray(), baseline, active);
+            var pinnedOriginals = new Dictionary<Candidate, Candidate>();
+            for (var index = 0; index < untested.Length; index++)
+                if (pinned[index] is not null) pinnedOriginals[pinned[index]!] = untested[index];
+            var queue = pinnedOriginals.Keys.ToArray();
+            Console.WriteLine($"Cycle started. Collected {collection.Unique}, eligible {candidates.Length}, " +
+                $"checkpointed {outcomes.Count}, queued {queue.Length}.");
+            var tested = await engine.RunAsync(queue, baseline, active, onPageCompleted: page =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                foreach (var (candidate, observation) in page)
+                {
+                    var original = pinnedOriginals[candidate];
+                    var fingerprint = fingerprints[original];
+                    if (observation is null) checkpoint.Failed[fingerprint] = now;
+                    else checkpoint.Healthy[fingerprint] = new(observation.MedianMs, observation.AverageMs,
+                        observation.SpreadMs, observation.Successes, observation.ExitIp.ToString(),
+                        observation.DownloadMbps, now);
+                    outcomes[original] = observation;
+                }
+                checkpoint = checkpoint with { UpdatedAt = now };
+                WriteCheckpointSync(checkpointPath, checkpoint);
+                progressSaved = true;
+                Console.WriteLine($"Checked {outcomes.Count}/{candidates.Length}.");
+            });
+            foreach (var (candidate, observation) in tested) outcomes[pinnedOriginals[candidate]] = observation;
             var belowThreshold = outcomes.Count(pair => pair.Value is { MedianMs: < MaximumDelayMs });
             var finalists = outcomes.Where(pair => pair.Value is { MedianMs: < MaximumDelayMs })
                 .Select(pair => pair.Key).ToArray();
@@ -81,8 +152,7 @@ internal static class CloudRun
                 .OrderBy(row => row.Final.MedianMs)
                 .ThenByDescending(row => row.Final.DownloadMbps).ToArray();
 
-            var database = new CountryDatabase(Environment.GetEnvironmentVariable("DICODE_GEOIP_CSV")
-                ?? Path.Combine(AppContext.BaseDirectory, "country.csv"));
+            var database = new CountryDatabase(geoFile);
             var rows = new List<SelectedProfile>();
             var lines = new List<string>();
             foreach (var (candidate, score, final) in selected)
@@ -112,16 +182,84 @@ internal static class CloudRun
                 .TakeLast(96).ToArray();
             var snapshot = new Publication(stats, rows.ToArray(), history, sub, Convert.ToBase64String(Encoding.UTF8.GetBytes(sub)));
             await WriteAtomicAsync(snapshotPath, snapshot);
+            var keep = fingerprints.Values.ToHashSet(StringComparer.Ordinal);
+            checkpoint = checkpoint with
+            {
+                UpdatedAt = DateTimeOffset.UtcNow,
+                Healthy = checkpoint.Healthy.Where(pair => keep.Contains(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+                Failed = checkpoint.Failed.Where(pair => keep.Contains(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+            };
+            await WriteAtomicAsync(checkpointPath, checkpoint);
             await WriteAtomicAsync(Path.Combine(data, HealthFile), new RunHealth(checkedAt, null));
             Console.WriteLine($"Cycle complete. Collected {stats.Collected}, tested {stats.Tested}, selected {stats.Selected}.");
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            await WriteAtomicAsync(Path.Combine(data, HealthFile),
+                new RunHealth(DateTimeOffset.UtcNow, progressSaved ? null : "cycle_timeout"));
+            Console.WriteLine(progressSaved
+                ? "Cycle budget reached; progress checkpointed for the next run."
+                : "Cycle budget reached before any progress was saved.");
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
             var error = ex is OperationCanceledException ? "cycle_timeout" : ex is InvalidOperationException &&
                 ex.Message.All(character => char.IsAsciiLetterLower(character) || character == '_') ? ex.Message : "cycle_failed";
+            if (Environment.GetEnvironmentVariable("DICODE_DEBUG_ERROR") == "1")
+            {
+                Console.Error.WriteLine(ex.ToString());
+                await File.WriteAllTextAsync(Path.Combine(data, "debug-error.log"), ex.ToString());
+            }
             await WriteAtomicAsync(Path.Combine(data, HealthFile), new RunHealth(DateTimeOffset.UtcNow, error));
             throw new InvalidOperationException(error);
         }
+    }
+
+    private static async Task<CollectionCache?> LoadCollectionCacheAsync(string file, CancellationToken token)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<CollectionCache>(await File.ReadAllTextAsync(file, token), Json);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException or IOException) { return null; }
+    }
+
+    private static async Task<CheckpointState> LoadCheckpointAsync(string file, CancellationToken token)
+    {
+        var cutoff = DateTimeOffset.UtcNow - OutcomeTtl;
+        try
+        {
+            var state = JsonSerializer.Deserialize<CheckpointState>(await File.ReadAllTextAsync(file, token), Json);
+            if (state is not null)
+            {
+                return state with
+                {
+                    Healthy = state.Healthy.Where(pair => pair.Value.TestedAt >= cutoff)
+                        .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+                    Failed = state.Failed.Where(pair => pair.Value >= cutoff)
+                        .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+                };
+            }
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException or IOException) { }
+        return new(DateTimeOffset.UtcNow, new Dictionary<string, CheckpointEntry>(StringComparer.Ordinal),
+            new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal));
+    }
+
+    private static Observation Reconstruct(CheckpointEntry entry) =>
+        new(entry.MedianMs, entry.AverageMs, entry.SpreadMs, entry.Successes, IPAddress.Parse(entry.ExitIp), entry.DownloadMbps);
+
+    private static void WriteCheckpointSync(string file, CheckpointState state)
+    {
+        var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(state, Json));
+            File.Move(temporary, file, overwrite: true);
+        }
+        finally { File.Delete(temporary); }
     }
 
     private static string OrderKey(Candidate item, DateTimeOffset started) => Convert.ToHexString(
