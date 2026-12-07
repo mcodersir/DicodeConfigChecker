@@ -178,7 +178,12 @@ internal static class StatusPage
         var health = await ReadAsync<RunHealth>(data, CloudRun.HealthFile, token);
         var publication = await ReadAsync<Publication>(data, CloudRun.SnapshotFile, token);
         var collection = await ReadAsync<CollectionCache>(data, CloudRun.CollectionCacheFile, token);
-        var checkpoint = await ReadCheckpointSummaryAsync(data, token);
+        var fingerprints = (collection?.Raw ?? [])
+            .Select(raw => CloudSources.Parse(raw, "status"))
+            .OfType<Dicode.ConfigChecker.Core.Candidate>()
+            .Select(CloudSources.Fingerprint)
+            .ToHashSet(StringComparer.Ordinal);
+        var checkpoint = await ReadCheckpointSummaryAsync(data, fingerprints, token);
         var running = WorkerRunning(data);
         var now = DateTimeOffset.UtcNow;
         var ttlHours = double.TryParse(Environment.GetEnvironmentVariable("DICODE_COLLECTION_TTL_HOURS"),
@@ -202,7 +207,7 @@ internal static class StatusPage
                 healthy = checkpoint.Healthy,
                 failed = checkpoint.Failed,
                 tested = checkpoint.Tested,
-                total = collection?.Raw.Length,
+                total = collection is null ? (int?)null : fingerprints.Count,
                 checkpointWriteAt = checkpoint.WriteAt
             },
             collection = new
@@ -228,7 +233,7 @@ internal static class StatusPage
         };
     }
 
-    private static async Task<(int Healthy, int Failed, int Tested, string? UpdatedAt, DateTimeOffset? WriteAt)> ReadCheckpointSummaryAsync(string data, CancellationToken token)
+    private static async Task<(int Healthy, int Failed, int Tested, string? UpdatedAt, DateTimeOffset? WriteAt)> ReadCheckpointSummaryAsync(string data, HashSet<string> candidates, CancellationToken token)
     {
         var file = Path.Combine(data, CloudRun.CheckpointFile);
         var writeAt = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : (DateTimeOffset?)null;
@@ -240,8 +245,8 @@ internal static class StatusPage
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
             var root = document.RootElement;
             if (root.TryGetProperty("updatedAt", out var updated)) updatedAt = updated.GetString();
-            if (root.TryGetProperty("healthy", out var healthyNode)) healthy = healthyNode.ValueKind == JsonValueKind.Object ? CountProperties(healthyNode) : 0;
-            if (root.TryGetProperty("failed", out var failedNode)) failed = failedNode.ValueKind == JsonValueKind.Object ? CountProperties(failedNode) : 0;
+            if (root.TryGetProperty("healthy", out var healthyNode)) healthy = healthyNode.ValueKind == JsonValueKind.Object ? CountMatching(healthyNode, candidates) : 0;
+            if (root.TryGetProperty("failed", out var failedNode)) failed = failedNode.ValueKind == JsonValueKind.Object ? CountMatching(failedNode, candidates) : 0;
         }
         catch (FileNotFoundException) { }
         catch (DirectoryNotFoundException) { }
@@ -249,10 +254,11 @@ internal static class StatusPage
         return (healthy, failed, healthy + failed, updatedAt, writeAt);
     }
 
-    private static int CountProperties(JsonElement element)
+    private static int CountMatching(JsonElement element, HashSet<string> candidates)
     {
         var count = 0;
-        foreach (var _ in element.EnumerateObject()) count++;
+        foreach (var property in element.EnumerateObject())
+            if (candidates.Contains(property.Name)) count++;
         return count;
     }
 
