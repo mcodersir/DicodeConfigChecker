@@ -48,7 +48,7 @@ app.Use(async (context, next) =>
 app.MapGet("/healthz", () => Results.Text("ok"));
 app.MapGet("/healch", () => Results.Text(StatusPage.FormHtml(), "text/html"));
 app.MapGet("/healch/{code}", (string code) => Results.Text(
-    StatusAuthorized(code, statusHash) ? StatusPage.DashboardHtml(code) : StatusPage.FormHtml(), "text/html"));
+    StatusAuthorized(code, statusHash) ? StatusPage.DashboardHtml() : StatusPage.FormHtml(), "text/html"));
 app.MapGet("/healch/data/{code}", async (string code, CancellationToken token) => StatusAuthorized(code, statusHash)
     ? Results.Json(await StatusPage.BuildDataAsync(data, token), CloudRun.Json) : Results.NotFound());
 app.MapGet("/ping/{secret}", (string secret) =>

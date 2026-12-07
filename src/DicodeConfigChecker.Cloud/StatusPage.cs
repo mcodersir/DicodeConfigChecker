@@ -2,8 +2,6 @@ using System.Text.Json;
 
 internal static class StatusPage
 {
-    private const string DashboardToken = "__CODE__";
-
     public static string FormHtml() => WrapPage(
         """
         <div class="card login">
@@ -16,86 +14,116 @@ internal static class StatusPage
         </div>
         """);
 
-    public static string DashboardHtml(string code) => WrapPage(
+    public static string DashboardHtml() => WrapPage(
         """
-        <div id="root"><p class="muted">در حال بارگذاری…</p></div>
+        <header class="mast">
+          <div class="brand"><span class="mark" aria-hidden="true">D</span><div><h1>چکر دیکد</h1><p class="muted">پایش جمع‌آوری، آزمون و انتشار کانفیگ</p></div></div>
+          <a class="action" href="https://raw.githubusercontent.com/mcodersir/DicodeConfigChecker/refs/heads/main/sub.txt" target="_blank" rel="noopener noreferrer">باز کردن ساب ↗</a>
+        </header>
+        <p id="sync" class="muted" role="status">در حال دریافت وضعیت…</p>
+        <div id="root" aria-busy="true"></div>
+        <footer class="muted">زمان‌ها به وقت تهران · به‌روزرسانی خودکار هر ۱۵ ثانیه</footer>
         <script>
-        const code = "__CODE__";
         const el = id => document.getElementById(id);
-        function fa(n) { return (n ?? 0).toLocaleString('fa-IR'); }
-        function tehran(iso) {
-          if (!iso) return '—';
-          return new Date(iso).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'medium' });
+        const statusPath = '/healch/data/' + location.pathname.split('/').filter(Boolean).at(-1);
+        const repoStats = 'https://raw.githubusercontent.com/mcodersir/DicodeConfigChecker/refs/heads/main/stats.json';
+        const number = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
+        const date = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'short' });
+        const fa = n => Number.isFinite(n) ? number.format(n) : '—';
+        const at = iso => iso && Number.isFinite(Date.parse(iso)) ? date.format(new Date(iso)) : '—';
+        const duration = minutes => minutes < 60 ? fa(minutes) + ' دقیقه' : fa(minutes / 60) + ' ساعت';
+        function nextRefresh(iso, now) {
+          if (!iso) return 'هنوز مشخص نیست';
+          const minutes = Math.ceil((Date.parse(iso) - Date.parse(now)) / 60000);
+          return minutes <= 0 ? 'موعد گذشته · در اولین اجرای بعدی بررسی می‌شود' : duration(minutes) + ' دیگر';
         }
-        function since(iso) {
-          if (!iso) return '—';
-          const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-          if (s < 90) return 'همین الان';
-          if (s < 3600) return Math.floor(s / 60) + ' دقیقه پیش';
-          if (s < 86400) return Math.floor(s / 3600) + ' ساعت پیش';
-          return Math.floor(s / 86400) + ' روز پیش';
+        const errorNames = {
+          telegram_tunnel_unavailable: 'تونل تلگرام به پیش‌نمایش کانال دسترسی پیدا نکرد',
+          telegram_subscription_unreachable: 'دریافت ساب تونل تلگرام ناموفق بود',
+          telegram_subscription_invalid: 'ساختار ساب تونل تلگرام معتبر نبود',
+          cycle_timeout: 'مهلت دور آزمون به پایان رسید',
+          cycle_failed: 'دور آزمون با خطا پایان یافت',
+          core_missing: 'هستهٔ تست در دسترس نبود',
+          core_batch_unavailable: 'راه‌اندازی دستهٔ تست ناموفق بود',
+          witness_unavailable: 'سرویس تشخیص IP خروجی پاسخ نداد'
+        };
+        const errors = code => Object.hasOwn(errorNames, code) ? errorNames[code] : 'خطای ثبت‌شدهٔ چکر';
+        const metric = (label, value) => `<div class="metric"><span>${label}</span><strong>${value}</strong></div>`;
+        const badge = (label, tone) => `<span class="badge ${tone}">${label}</span>`;
+        let dashboard, github, githubChecked = 0, githubAvailable = false, busy = false;
+
+        function render(d) {
+          const { worker: w, health: h, progress: p, collection: c, publication: b, geoip: g } = d;
+          const percent = p.total > 0 ? Math.min(100, 100 * p.tested / p.total) : null;
+          const githubLabel = !githubAvailable ? (github ? 'آخرین پاسخ ذخیره‌شده' : 'وضعیت گیت‌هاب در دسترس نیست')
+            : 'آمار نسخهٔ منتشرشده در گیت‌هاب';
+          const lastError = h.error ? `<div class="notice"><strong>${w.running ? 'خطای دور قبلی' : 'آخرین خطای ثبت‌شده'}</strong>
+            <p>${errors(h.error)} <span class="muted">· ${at(h.updatedAt)}</span></p>
+            ${c.updatedAt && Date.parse(c.updatedAt) > Date.parse(h.updatedAt)
+              ? '<p class="muted">پس از این خطا یک جمع‌آوری موفق ثبت شده است.</p>' : ''}</div>` : '';
+          el('root').innerHTML = `
+          <section class="hero card">
+            <div class="section"><div><h2>دور آزمون</h2><p class="muted">پیشرفت ذخیره‌شدهٔ چک‌پوینت</p></div>
+              ${w.running ? badge('در حال اجرا', 'ok') : h.error ? badge('متوقف پس از خطا', 'warn') : badge('آمادهٔ اجرای بعدی', '')}</div>
+            <div class="progress-label"><strong>${fa(p.tested)} <small>از ${fa(p.total)}</small></strong><b>${percent === null ? '—' : fa(percent) + '٪'}</b></div>
+            <progress max="100" ${percent === null ? '' : 'value="' + percent + '"'} aria-label="پیشرفت آزمون"></progress>
+            <div class="metrics">${metric('سالم', fa(p.healthy))}${metric('ناموفق', fa(p.failed))}${metric('باقی‌مانده', fa(p.total == null ? null : Math.max(0, p.total-p.tested)))}</div>
+            <p class="muted">آخرین ذخیرهٔ پیشرفت · ${at(p.checkpointWriteAt)}</p>
+          </section>
+          ${lastError}
+          <div class="grid">
+            <section class="card"><div class="section"><h2>جمع‌آوری تلگرام</h2>${c.updatedAt ? badge('دریافت شده', 'ok') : badge('در انتظار داده', 'warn')}</div>
+              <div class="metrics">${metric('کانفیگ یکتا', fa(c.unique))}${metric('منابع پاسخ‌داده', c.sources == null ? '—' : fa(c.completedSources) + ' / ' + fa(c.sources))}</div>
+              <dl><dt>آخرین دریافت موفق</dt><dd>${at(c.updatedAt)}</dd><dt>موعد جمع‌آوری تازه</dt><dd>${nextRefresh(c.nextRefreshAt,d.now)}</dd>
+              <dt>فاصلهٔ تنظیم‌شدهٔ جمع‌آوری</dt><dd>${fa(c.ttlHours)} ساعت</dd></dl>
+            </section>
+            <section class="card"><div class="section"><h2>ساب عمومی</h2>${badge(githubLabel, githubAvailable ? 'ok' : 'warn')}</div>
+              <div class="metrics">${metric('کانفیگ منتشرشده', fa(github?.selected))}${metric('میانگین پینگ', github?.averageMs == null ? '—' : fa(github.averageMs) + ' ms')}</div>
+              <dl><dt>زمان تست نسخهٔ منتشرشده</dt><dd>${at(github?.checkedAt)}</dd><dt>فاصلهٔ هدف آزمون</dt><dd>${b.intervalMinutes == null ? '—' : duration(b.intervalMinutes)}</dd></dl>
+            </section>
+            <section class="card"><div class="section"><h2>آخرین نتیجهٔ چکر</h2>
+              ${!b.checkedAt ? badge('در انتظار اولین نتیجه', 'warn') : b.selected === 0 ? badge('خروجی صفر · ساب حفظ می‌شود', 'warn') : badge('نتیجهٔ ثبت‌شده', '')}</div>
+              <div class="metrics">${metric('آزمون‌شده',fa(b.tested))}${metric('زیر ۵۰۰ ms',fa(b.belowThreshold))}${metric('منتخب',fa(b.selected))}</div>
+              <p class="muted">زمان پایان · ${at(b.checkedAt)} ${b.checkedAt && b.selected > 0 ? '· بدون سرعت ثبت‌شده: ' + fa(b.pingOnly) : ''}</p>
+            </section>
+            <section class="card"><div class="section"><h2>پایگاه کشورها</h2>${g.ready ? badge('آماده', 'ok') : badge('در دسترس نیست', 'warn')}</div>
+              <dl><dt>آخرین به‌روزرسانی GeoIP</dt><dd>${at(g.updatedAt)}</dd></dl>
+            </section>
+          </div>
+          <section class="card history"><div class="section"><div><h2>تاریخچهٔ نتایج آزمون</h2><p class="muted">خروجی محلی هر دور، پیش از بررسی انتشار در گیت‌هاب</p></div></div>
+          ${d.history.length ? `<div class="scroll"><table><thead><tr><th>پایان آزمون</th><th>منتخب</th><th>میانگین پینگ</th><th>نرخ موفقیت</th></tr></thead><tbody>
+            ${d.history.slice(-12).reverse().map(v=>`<tr><td>${at(v.checkedAt)}</td><td>${fa(v.selected)}</td><td>${v.averageMs == null ? '—' : fa(v.averageMs) + ' ms'}</td><td>${fa(v.successRate * 100)}٪</td></tr>`).join('')}
+            </tbody></table></div>` : '<p class="muted">هنوز نتیجه‌ای ثبت نشده است.</p>'}</section>`;
+          el('root').setAttribute('aria-busy','false');
         }
-        function dot(ok) { return ok ? '<span class="ok">●</span>' : '<span class="bad">●</span>'; }
+        async function read(url) {
+          const r = await fetch(url, { signal: AbortSignal.timeout(8000), referrerPolicy: 'no-referrer' });
+          if (!r.ok) throw new Error('status');
+          return r.json();
+        }
         async function refresh() {
+          if (busy) return;
+          busy = true;
           try {
-            const r = await fetch('/healch/data/' + encodeURIComponent(code), { cache: 'no-store' });
-            if (!r.ok) throw 0;
-            const d = await r.json();
-            const serviceOk = !d.health.error;
-            const tested = d.progress.tested, total = d.progress.total;
-            const percent = total > 0 ? Math.min(100, tested * 100 / total) : 0;
-            el('root').innerHTML = `
-            <h1><span class="${serviceOk ? 'ok' : 'bad'}">●</span> سرویس ${serviceOk ? 'سالم است' : 'دارای خطا'}</h1>
-            <p class="muted">${serviceOk ? 'دور آزمون به‌طور عادی در جریان است.' : 'آخرین خطا: ' + d.health.error + ' — ' + tehran(d.health.updatedAt)}</p>
-            <div class="grid">
-              <div class="card">
-                <h2>پیشرفت تست</h2>
-                <div class="bar"><div class="fill" style="width:${percent.toFixed(1)}%"></div></div>
-                <p class="big">${fa(tested)} <span class="muted">از ${fa(total)}</span> <span class="pct">(${percent.toFixed(1)}٪)</span></p>
-                <p>${dot(true)} سالم: <b>${fa(d.progress.healthy)}</b> &nbsp; ${dot(false)} مرد: <b>${fa(d.progress.failed)}</b></p>
-                <p class="muted">آخرین نوشتن چک‌پوینت: ${since(d.progress.checkpointWriteAt)}</p>
-              </div>
-              <div class="card">
-                <h2>دور آزمون</h2>
-                <p>${d.worker.running ? '<span class="ok">●</span> در حال اجرا' : '<span class="muted">●</span> در این لحظه دور فعالی نیست'}</p>
-                <p class="muted">زمان‌بندی: دور آزمون هر ساعت — جمع‌آوری تازه هر ${d.collection.ttlHours} ساعت</p>
-                <p class="muted">جمع‌آوری بعدی تا: ${since(d.collection.nextRefreshAt)}</p>
-              </div>
-              <div class="card">
-                <h2>جمع‌آوری کانفیگ از تلگرام</h2>
-                <p>آخرین جمع‌آوری: <b>${since(d.collection.updatedAt)}</b> (${tehran(d.collection.updatedAt)})</p>
-                <p>${fa(d.collection.unique)} کانفیگ یکتا از ${fa(d.collection.sources)} منبع (تکمیل‌شده: ${fa(d.collection.completedSources)})</p>
-              </div>
-              <div class="card">
-                <h2>انتشار ساب</h2>
-                <p>${d.publication.stale ? '<span class="bad">●</span> قدیمی' : '<span class="ok">●</span> به‌روز'}</p>
-                <p>آخرین انتشار: <b>${since(d.publication.checkedAt)}</b> — منتخب: <b>${fa(d.publication.selected)}</b> کانفیگ</p>
-                <p class="muted">آزمون‌شدهٔ دور انتشار: ${fa(d.publication.tested)} — سالم: ${fa(d.publication.healthy)} — زیر ${'۵۰۰'}ms: ${fa(d.publication.belowThreshold)}</p>
-                <p><a href="${d.publication.subscriptionUrl}" target="_blank" rel="noopener">لینک ساب (sub.txt) ↗</a></p>
-              </div>
-              <div class="card">
-                <h2>پایگاه کشورها (GeoIP)</h2>
-                <p>${d.geoip.ready ? '<span class="ok">●</span> آماده' : '<span class="bad">●</span> در دسترس نیست'}</p>
-                <p class="muted">${d.geoip.ready ? 'بروزرسانی: ' + since(d.geoip.updatedAt) + ' (' + d.geoip.ageHours.toFixed(1) + ' ساعت)' : '—'}</p>
-              </div>
-              <div class="card wide">
-                <h2>تاریخچهٔ انتشار</h2>
-                <table>
-                  <tr><th>زمان</th><th>منتخب</th><th>میانگین تأخیر</th><th>نرخ موفقیت</th></tr>
-                  ${d.history.slice(-12).reverse().map(h =>
-                    `<tr><td>${tehran(h.checkedAt)}</td><td>${fa(h.selected)}</td><td>${h.averageMs == null ? '—' : fa(Math.round(h.averageMs)) + ' ms'}</td><td>${(h.successRate * 100).toFixed(0)}٪</td></tr>`).join('')}
-                </table>
-              </div>
-            </div>
-            <p class="foot muted">به‌روزرسانی خودکار هر ۱۵ ثانیه — زمان‌ها به وقت تهران</p>`;
-          } catch (e) {
-            el('root').innerHTML = '<p class="bad">دریافت وضعیت ناموفق بود.</p>';
-          }
+            const updateGitHub = Date.now() - githubChecked >= 60000;
+            const [live, published] = await Promise.allSettled([read(statusPath),
+              updateGitHub ? read(repoStats) : Promise.resolve(github)]);
+            if (updateGitHub) {
+              githubChecked = Date.now();
+              githubAvailable = published.status === 'fulfilled' && Number.isInteger(published.value?.selected);
+              if (githubAvailable) github = published.value;
+            }
+            if (live.status === 'fulfilled') dashboard = live.value;
+            if (dashboard) render(dashboard);
+            el('sync').textContent = live.status === 'fulfilled' ? 'آخرین دریافت وضعیت · ' + at(dashboard.now)
+              : dashboard ? 'دریافت تازه ناموفق بود. آخرین وضعیت دریافت‌شده نمایش داده می‌شود.'
+              : 'دریافت وضعیت ناموفق بود. دوباره تلاش می‌شود.';
+          } finally { busy = false; }
         }
         refresh();
         setInterval(refresh, 15000);
         </script>
-        """).Replace(DashboardToken, code);
+        """);
 
     public static async Task<object> BuildDataAsync(string data, CancellationToken token)
     {
@@ -107,16 +135,18 @@ internal static class StatusPage
         var now = DateTimeOffset.UtcNow;
         var ttlHours = double.TryParse(Environment.GetEnvironmentVariable("DICODE_COLLECTION_TTL_HOURS"),
             System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : 12;
+        if (!double.IsFinite(ttlHours) || ttlHours < 0 || ttlHours > 8760) ttlHours = 12;
+        var settingsFile = Environment.GetEnvironmentVariable("DICODE_SETTINGS")
+            ?? Path.Combine(AppContext.BaseDirectory, "sources.json");
+        var settings = await ReadAsync<SourceSettings>(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!,
+            Path.GetFileName(settingsFile), token);
         var collectionUpdated = collection?.UpdatedAt;
         var csvPath = Path.Combine(data, "country.csv");
         var geoReady = File.Exists(csvPath);
         var geoAge = geoReady ? (now - File.GetLastWriteTimeUtc(csvPath)).TotalHours : 0;
-        var stale = publication is null || publication.Stats.NextCheckAt.AddMinutes(15) < now
-            || (health is { Error: not null } && health.UpdatedAt >= publication.Stats.CheckedAt);
         return new
         {
             now,
-            tehran = ToTehran(now),
             worker = new { running },
             health = new { health?.UpdatedAt, health?.Error },
             progress = new
@@ -124,7 +154,7 @@ internal static class StatusPage
                 healthy = checkpoint.Healthy,
                 failed = checkpoint.Failed,
                 tested = checkpoint.Tested,
-                total = collection?.Unique ?? checkpoint.Tested,
+                total = collection?.Raw.Length,
                 checkpointWriteAt = checkpoint.WriteAt
             },
             collection = new
@@ -139,16 +169,11 @@ internal static class StatusPage
             publication = new
             {
                 checkedAt = publication?.Stats.CheckedAt,
-                nextCheckAt = publication?.Stats.NextCheckAt,
-                selected = publication?.Stats.Selected ?? 0,
-                tested = publication?.Stats.Tested ?? 0,
-                healthy = publication?.Stats.Healthy ?? 0,
-                belowThreshold = publication?.Stats.BelowThreshold ?? 0,
-                collected = publication?.Stats.Collected ?? 0,
-                eligible = publication?.Stats.Eligible ?? 0,
-                successRate = publication?.Stats.SuccessRate,
-                stale,
-                subscriptionUrl = "https://raw.githubusercontent.com/mcodersir/DicodeConfigChecker/refs/heads/main/sub.txt"
+                intervalMinutes = settings?.IntervalMinutes ?? publication?.Stats.IntervalMinutes,
+                selected = publication?.Stats.Selected,
+                tested = publication?.Stats.Tested,
+                belowThreshold = publication?.Stats.BelowThreshold,
+                pingOnly = publication?.Report.Count(row => row.DownloadMbps is null)
             },
             geoip = new { ready = geoReady, updatedAt = geoReady ? File.GetLastWriteTimeUtc(csvPath) : (DateTimeOffset?)null, ageHours = geoAge },
             history = publication?.History ?? []
@@ -204,19 +229,10 @@ internal static class StatusPage
             using var probe = new FileStream(Path.Combine(data, ".lock"), FileMode.Open, FileAccess.Read, FileShare.None);
             return false;
         }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
         catch (IOException) { return true; }
         catch (UnauthorizedAccessException) { return false; }
-    }
-
-    private static object ToTehran(DateTimeOffset value)
-    {
-        try
-        {
-            var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
-            return TimeZoneInfo.ConvertTime(value, zone);
-        }
-        catch (TimeZoneNotFoundException) { return value; }
-        catch (InvalidTimeZoneException) { return value; }
     }
 
     private static string WrapPage(string body) => """
@@ -228,32 +244,50 @@ internal static class StatusPage
         <meta name="robots" content="noindex, nofollow">
         <title>وضعیت چکر دیکُد</title>
         <style>
-          :root { color-scheme: dark; }
+          :root { color-scheme: dark; --bg: #0c1119; --surface: #141d29; --border: #2b3b4e;
+                  --text: #eff5fb; --muted: #a9bacb; --accent: #6ae5cc; --warn: #ffd091; }
+          @media (prefers-color-scheme: light) {
+            :root { color-scheme: light; --bg: #edf4f7; --surface: #fff; --border: #c6d6df;
+                    --text: #182b3e; --muted: #436075; --accent: #006c5b; --warn: #874700; }
+          }
           * { box-sizing: border-box; }
-          body { margin: 0; padding: 24px 16px; background: #0f1420; color: #e7edf5;
-                 font-family: Vazirmatn, Tahoma, 'Segoe UI', sans-serif; }
-          main { max-width: 940px; margin: 0 auto; }
-          h1 { font-size: 1.35rem; margin: 0 0 6px; }
-          h2 { font-size: 1.02rem; margin: 0 0 10px; color: #9fb3d1; }
-          .card { background: #171e2c; border: 1px solid #232d40; border-radius: 14px; padding: 16px 18px; margin: 12px 0; }
-          .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
-          .grid .card { margin: 0; }
-          .card.wide { grid-column: 1 / -1; }
-          .muted { color: #8494ad; font-size: .9rem; }
-          .big { font-size: 1.5rem; margin: 10px 0 6px; }
-          .pct { color: #8494ad; font-size: 1rem; }
-          .ok { color: #34d399; } .bad { color: #f87171; }
-          .bar { height: 10px; background: #232d40; border-radius: 6px; overflow: hidden; margin: 12px 0 4px; }
-          .fill { height: 100%; background: linear-gradient(90deg, #2dd4bf, #34d399); }
-          input { width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid #2c3850;
-                  background: #0f1420; color: #e7edf5; font-size: 1rem; margin: 10px 0; }
-          button { width: 100%; padding: 11px 14px; border-radius: 10px; border: 0; cursor: pointer;
-                   background: #2dd4bf; color: #06241f; font-size: 1rem; font-weight: 700; }
-          table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-          th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid #232d40; }
-          th { color: #8494ad; font-weight: 600; }
-          a { color: #2dd4bf; text-decoration: none; }
-          .foot { text-align: center; }
+          body { margin: 0; padding: 28px clamp(14px, 4vw, 42px); background: var(--bg); color: var(--text);
+                 font: 1rem/1.65 Tahoma, 'Segoe UI', sans-serif; }
+          main { max-width: 1030px; margin: auto; }
+          .mast, .brand, .section, .progress-label { display: flex; align-items: center; gap: 12px; }
+          .mast, .section, .progress-label { justify-content: space-between; flex-wrap: wrap; }
+          .brand { min-width: 0; }
+          .mark { width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 14px; display: grid;
+                  place-items: center; font: 700 1.3rem system-ui; color: var(--accent); background: var(--surface); }
+          h1, h2, p { margin: 0; }
+          h1 { font-size: 1.6rem; } h2 { font-size: 1.12rem; }
+          .muted, dt, .metric span, small { color: var(--muted); font-size: .85rem; }
+          #sync { margin: 1.45rem 0 .65rem; }
+          .card, .notice { border: 1px solid var(--border); border-radius: 18px; padding: clamp(14px, 3vw, 24px); background: var(--surface); }
+          .hero { border-top: 3px solid var(--accent); }
+          .notice { margin-top: 12px; border-inline-start: 3px solid var(--warn); }
+          .notice strong, .warn { color: var(--warn); }
+          .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 12px; margin: 12px 0; }
+          .metrics { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+          .metric { flex: 1 1 100px; padding: 8px 11px; border: 1px solid var(--border); background: var(--bg); border-radius: 10px; }
+          .metric strong { display: block; font-size: 1.2rem; }
+          .progress-label { margin-top: 16px; }
+          .progress-label strong { font-size: 1.55rem; }
+          .progress-label b, .ok, a { color: var(--accent); }
+          progress { width: 100%; height: 12px; accent-color: var(--accent); }
+          .badge, .action { padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px;
+                            font-size: .82rem; text-decoration: none; }
+          dl { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: 6px 12px; }
+          dd { margin: 0; font-size: .88rem; }
+          .scroll { overflow-x: auto; }
+          table { width: 100%; border-collapse: collapse; font-size: .86rem; white-space: nowrap; margin-top: 12px; }
+          th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: start; }
+          th { color: var(--muted); }
+          footer { margin-top: 14px; text-align: center; }
+          .login { max-width: 400px; margin: 10vh auto; }
+          input, button { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font: inherit; }
+          input { margin: 10px 0; background: var(--bg); color: var(--text); }
+          button { background: var(--surface); color: var(--accent); cursor: pointer; font-weight: 700; }
         </style>
         </head>
         <body><main>
