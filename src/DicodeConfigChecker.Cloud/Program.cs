@@ -11,7 +11,8 @@ if (args.FirstOrDefault() == "check")
     try
     {
         await CloudRun.RunAsync(data, Environment.GetEnvironmentVariable("DICODE_SETTINGS")
-            ?? Path.Combine(AppContext.BaseDirectory, "sources.json"), Path.Combine(AppContext.BaseDirectory, "channels.txt"), cancellation.Token);
+            ?? Path.Combine(AppContext.BaseDirectory, "sources.json"), Path.Combine(AppContext.BaseDirectory, "channels.txt"), cancellation.Token,
+                rebuild: args.Contains("--rebuild", StringComparer.Ordinal));
         return 0;
     }
     catch (Exception ex)
@@ -45,6 +46,8 @@ app.Use(async (context, next) =>
     context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
     await next();
 });
+app.MapGet("/healch/vazirmatn.ttf", () =>
+    Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "Vazirmatn-Regular.ttf"), "font/ttf"));
 app.MapGet("/healthz", () => Results.Text("ok"));
 app.MapGet("/healch", () => Results.Text(StatusPage.FormHtml(), "text/html"));
 app.MapGet("/healch/{code}", (string code) => Results.Text(
@@ -53,20 +56,33 @@ app.MapGet("/healch/data/{code}", async (string code, CancellationToken token) =
     ? Results.Json(await StatusPage.BuildDataAsync(data, token), CloudRun.Json) : Results.NotFound());
 app.MapGet("/ping/{secret}", (string secret) =>
 {
-    if (triggerHash is null || secret.Length is < 16 or > 128 || !CryptographicOperations.FixedTimeEquals(
-            triggerHash, SHA256.HashData(Encoding.UTF8.GetBytes(secret))))
-        return Results.NotFound();
+    if (secret.Length < 16 || !StatusAuthorized(secret, triggerHash)) return Results.NotFound();
+    return StartWorker(rebuild: false);
+});
+app.MapPost("/healch/rebuild/{code}", (string code, HttpContext context) =>
+{
+    if (!StatusAuthorized(code, statusHash)) return Results.NotFound();
+    var authorization = context.Request.Headers.Authorization.ToString();
+    if (!authorization.StartsWith("Bearer ", StringComparison.Ordinal) || authorization.Length < 23
+        || !StatusAuthorized(authorization[7..], triggerHash)) return Results.StatusCode(403);
+    return StartWorker(rebuild: true);
+});
 
+IResult StartWorker(bool rebuild)
+{
     lock (triggerLock)
     {
-        if (manualWorker is { HasExited: false } || IsWorkerRunning(data)) return Results.Text("OK");
+        if (manualWorker is { HasExited: false } || IsWorkerRunning(data))
+            return rebuild ? Results.Conflict() : Results.Text("OK");
         manualWorker?.Dispose();
         manualWorker = null;
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory };
         start.ArgumentList.Add(typeof(CloudRun).Assembly.Location);
         start.ArgumentList.Add("check");
+        if (rebuild) start.ArgumentList.Add("--rebuild");
         start.Environment.Remove("DICODE_READ_KEY");
         start.Environment.Remove("DICODE_TRIGGER_SHA256");
+        start.Environment.Remove("DICODE_STATUS_SHA256");
         start.Environment["DICODE_ISOLATED_WORKER"] = "1";
         start.Environment["DICODE_RUNNER_LABEL"] = "Tehran";
         try
@@ -77,9 +93,10 @@ app.MapGet("/ping/{secret}", (string secret) =>
         {
             return Results.StatusCode(503);
         }
-        return manualWorker is null ? Results.StatusCode(503) : Results.Text("OK");
+        return manualWorker is null ? Results.StatusCode(503)
+            : rebuild ? Results.Accepted() : Results.Text("OK");
     }
-});
+}
 app.MapGet("/api/publication", async (HttpContext context, CancellationToken token) =>
 {
     var authorization = context.Request.Headers.Authorization.ToString();

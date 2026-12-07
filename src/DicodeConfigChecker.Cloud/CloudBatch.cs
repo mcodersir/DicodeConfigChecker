@@ -53,28 +53,26 @@ internal sealed class CloudBatch(RuntimeLocator runtimes, CloudNetwork network, 
                 await using (session)
                 {
                     using var gate = new SemaphoreSlim(parallelism);
-                    var samples = await Task.WhenAll(page.Select(async candidate =>
-                    {
-                        await gate.WaitAsync(token);
-                        try { return (candidate, await ProbeAsync(session.Ports[candidate], baseline, token)); }
-                        finally { gate.Release(); }
-                    }));
                     using var downloads = new SemaphoreSlim(Math.Min(4, parallelism));
-                    var completed = await Task.WhenAll(samples.Select(async entry =>
+                    var completed = await Task.WhenAll(page.Select(async candidate =>
                     {
-                        var (candidate, sample) = entry;
-                        if (validateDownload && sample is { MedianMs: < CloudRun.MaximumDelayMs }
-                            && (expectedExit is null || expectedExit[candidate].Equals(sample.ExitIp)))
+                        Observation? sample;
+                        await gate.WaitAsync(token);
+                        try { sample = await ProbeAsync(session.Ports[candidate], baseline, token); }
+                        finally { gate.Release(); }
+
+                        if (!validateDownload) return (candidate, sample);
+                        if (sample is not { MedianMs: < CloudRun.MaximumDelayMs }
+                            || (expectedExit is not null && !expectedExit[candidate].Equals(sample.ExitIp)))
+                            return (candidate, null);
+
+                        await downloads.WaitAsync(token);
+                        try
                         {
-                            await downloads.WaitAsync(token);
-                            try
-                            {
-                                var download = await MeasureDownloadAsync(session.Ports[candidate], token);
-                                return (candidate, sample with { DownloadMbps = download });
-                            }
-                            finally { downloads.Release(); }
+                            var download = await MeasureDownloadAsync(session.Ports[candidate], token);
+                            return (candidate, sample with { DownloadMbps = download });
                         }
-                        return (candidate, validateDownload ? null : sample);
+                        finally { downloads.Release(); }
                     }));
                     foreach (var (candidate, sample) in completed) output[candidate] = sample;
                     onPageCompleted?.Invoke(output);

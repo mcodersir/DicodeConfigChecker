@@ -31,7 +31,7 @@ internal static class CloudRun
     internal const int MaximumDelayMs = 500;
     internal static readonly TimeSpan OutcomeTtl = TimeSpan.FromHours(48);
 
-    public static async Task RunAsync(string data, string settingsFile, string channelsFile, CancellationToken token)
+    public static async Task RunAsync(string data, string settingsFile, string channelsFile, CancellationToken token, bool rebuild = false)
     {
         if (Environment.GetEnvironmentVariable("DICODE_ISOLATED_WORKER") != "1")
             throw new InvalidOperationException("isolated_worker_required");
@@ -71,7 +71,7 @@ internal static class CloudRun
             var collectionTtl = double.TryParse(Environment.GetEnvironmentVariable("DICODE_COLLECTION_TTL_HOURS"),
                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
                 out var collectionTtlHours) ? TimeSpan.FromHours(collectionTtlHours) : TimeSpan.FromHours(12);
-            var useCache = cache is not null
+            var useCache = !rebuild && cache is not null
                 && DateTimeOffset.UtcNow - cache.UpdatedAt < collectionTtl
                 && cache.Raw.Length > 0;
             CloudSources.Collection collection;
@@ -90,6 +90,11 @@ internal static class CloudRun
                 collectedAt = DateTimeOffset.UtcNow;
                 await WriteAtomicAsync(collectionCachePath, new CollectionCache(collectedAt, collection.Sources,
                     collection.CompletedSources, collection.Unique, collection.Candidates.Select(item => item.Raw).ToArray()));
+                if (rebuild)
+                {
+                    checkpoint = new(collectedAt, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+                    await WriteAtomicAsync(checkpointPath, checkpoint);
+                }
             }
             var previouslySelected = (previous?.Subscription ?? "").Split('\n').Select(raw => CloudSources.Parse(raw, "prior"))
                 .OfType<Candidate>().Select(CloudSources.Fingerprint).ToHashSet(StringComparer.Ordinal);

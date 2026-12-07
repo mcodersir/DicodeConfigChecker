@@ -17,15 +17,30 @@ internal static class StatusPage
     public static string DashboardHtml() => WrapPage(
         """
         <header class="mast">
-          <div class="brand"><span class="mark" aria-hidden="true">D</span><div><h1>چکر دیکد</h1><p class="muted">پایش جمع‌آوری، آزمون و انتشار کانفیگ</p></div></div>
-          <a class="action" href="https://raw.githubusercontent.com/mcodersir/DicodeConfigChecker/refs/heads/main/sub.txt" target="_blank" rel="noopener noreferrer">باز کردن ساب ↗</a>
+          <div class="brand"><span class="mark icon icon-pulse" aria-hidden="true"></span><div><h1>چکر دیکد</h1><p class="muted">پایش جمع‌آوری، آزمون و انتشار کانفیگ</p></div></div>
+          <div class="actions">
+            <a class="action" href="https://raw.githubusercontent.com/mcodersir/DicodeConfigChecker/refs/heads/main/sub.txt" target="_blank" rel="noopener noreferrer"><span class="icon icon-link" aria-hidden="true"></span>باز کردن ساب</a>
+            <button type="button" class="action" id="rebuild-open"><span class="icon icon-refresh" aria-hidden="true"></span>بازسازی</button>
+          </div>
         </header>
+        <dialog id="rebuild-dialog" aria-labelledby="rebuild-title">
+          <form id="rebuild-form">
+            <h2 id="rebuild-title">بازسازی ساب</h2>
+            <p class="muted">جمع‌آوری تازه از تلگرام، آزمون دوباره و ارسال نتیجهٔ معتبر برای انتشار.</p>
+            <label for="rebuild-key">کلید اجرای چکر</label>
+            <input id="rebuild-key" type="password" maxlength="128" required autocomplete="off">
+            <div class="actions"><button type="submit" class="action" id="rebuild-submit">شروع بازسازی</button>
+              <button type="button" class="action" id="rebuild-cancel">انصراف</button></div>
+          </form>
+        </dialog>
+        <p id="rebuild-message" class="muted" role="status" hidden></p>
         <p id="sync" class="muted" role="status">در حال دریافت وضعیت…</p>
         <div id="root" aria-busy="true"></div>
         <footer class="muted">زمان‌ها به وقت تهران · به‌روزرسانی خودکار هر ۱۵ ثانیه</footer>
         <script>
         const el = id => document.getElementById(id);
-        const statusPath = '/healch/data/' + location.pathname.split('/').filter(Boolean).at(-1);
+        const statusCode = location.pathname.split('/').filter(Boolean).at(-1);
+        const statusPath = '/healch/data/' + statusCode;
         const repoStats = 'https://raw.githubusercontent.com/mcodersir/DicodeConfigChecker/refs/heads/main/stats.json';
         const number = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
         const date = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'short' });
@@ -54,6 +69,8 @@ internal static class StatusPage
 
         function render(d) {
           const { worker: w, health: h, progress: p, collection: c, publication: b, geoip: g } = d;
+          const errorAfterCollection = h.error && (!c.updatedAt || Date.parse(h.updatedAt) >= Date.parse(c.updatedAt));
+          el('rebuild-open').disabled = w.running;
           const percent = p.total > 0 ? Math.min(100, 100 * p.tested / p.total) : null;
           const githubLabel = !githubAvailable ? (github ? 'آخرین پاسخ ذخیره‌شده' : 'وضعیت گیت‌هاب در دسترس نیست')
             : 'آمار نسخهٔ منتشرشده در گیت‌هاب';
@@ -64,11 +81,11 @@ internal static class StatusPage
           el('root').innerHTML = `
           <section class="hero card">
             <div class="section"><div><h2>دور آزمون</h2><p class="muted">پیشرفت ذخیره‌شدهٔ چک‌پوینت</p></div>
-              ${w.running ? badge('در حال اجرا', 'ok') : h.error ? badge('متوقف پس از خطا', 'warn') : badge('آمادهٔ اجرای بعدی', '')}</div>
+              ${w.running ? badge('در حال اجرا', 'ok') : errorAfterCollection ? badge('متوقف پس از خطا', 'warn') : badge('آمادهٔ اجرای بعدی', '')}</div>
             <div class="progress-label"><strong>${fa(p.tested)} <small>از ${fa(p.total)}</small></strong><b>${percent === null ? '—' : fa(percent) + '٪'}</b></div>
             <progress max="100" ${percent === null ? '' : 'value="' + percent + '"'} aria-label="پیشرفت آزمون"></progress>
             <div class="metrics">${metric('سالم', fa(p.healthy))}${metric('ناموفق', fa(p.failed))}${metric('باقی‌مانده', fa(p.total == null ? null : Math.max(0, p.total-p.tested)))}</div>
-            <p class="muted">آخرین ذخیرهٔ پیشرفت · ${at(p.checkpointWriteAt)}</p>
+            <p class="muted">آخرین ذخیرهٔ پیشرفت · ${at(p.checkpointWriteAt)} ${w.parallelism ? '· تا ' + fa(w.parallelism) + ' آزمون اتصال و ' + fa(w.downloadParallelism) + ' دانلود هم‌زمان' : ''}</p>
           </section>
           ${lastError}
           <div class="grid">
@@ -120,6 +137,37 @@ internal static class StatusPage
               : 'دریافت وضعیت ناموفق بود. دوباره تلاش می‌شود.';
           } finally { busy = false; }
         }
+        const modal = el('rebuild-dialog');
+        const keyField = el('rebuild-key');
+        const message = el('rebuild-message');
+        el('rebuild-open').onclick = () => modal.showModal();
+        el('rebuild-cancel').onclick = () => modal.close();
+        modal.addEventListener('close', () => { keyField.value = ''; });
+        el('rebuild-form').onsubmit = async event => {
+          event.preventDefault();
+          const key = keyField.value.trim();
+          keyField.value = '';
+          modal.close();
+          const button = el('rebuild-open');
+          button.disabled = true;
+          message.hidden = false;
+          message.textContent = 'در حال ارسال درخواست بازسازی…';
+          try {
+            const response = await fetch('/healch/rebuild/' + statusCode, {
+              method: 'POST', headers: { Authorization: 'Bearer ' + key },
+              signal: AbortSignal.timeout(8000), referrerPolicy: 'no-referrer'
+            });
+            message.textContent = response.status === 202 ? 'بازسازی شروع شد. پیشرفت در همین صفحه نمایش داده می‌شود.'
+              : response.status === 409 ? 'یک دور فعال است. پس از پایان آن می‌توانید بازسازی کنید.'
+              : response.status === 403 ? 'کلید اجرای چکر تأیید نشد.'
+              : 'شروع بازسازی ممکن نشد. وضعیت دور را بررسی کنید.';
+          } catch {
+            message.textContent = 'پاسخ درخواست دریافت نشد. پیش از تلاش دوباره وضعیت دور را بررسی کنید.';
+          } finally {
+            button.disabled = !!dashboard?.worker.running;
+            refresh();
+          }
+        };
         refresh();
         setInterval(refresh, 15000);
         </script>
@@ -147,7 +195,7 @@ internal static class StatusPage
         return new
         {
             now,
-            worker = new { running },
+            worker = new { running, settings?.Parallelism, downloadParallelism = settings is null ? (int?)null : Math.Min(4, settings.Parallelism) },
             health = new { health?.UpdatedAt, health?.Error },
             progress = new
             {
@@ -244,6 +292,7 @@ internal static class StatusPage
         <meta name="robots" content="noindex, nofollow">
         <title>وضعیت چکر دیکُد</title>
         <style>
+          @font-face { font-family: Vazirmatn; src: url('/healch/vazirmatn.ttf') format('truetype'); font-display: swap; }
           :root { color-scheme: dark; --bg: #0c1119; --surface: #141d29; --border: #2b3b4e;
                   --text: #eff5fb; --muted: #a9bacb; --accent: #6ae5cc; --warn: #ffd091; }
           @media (prefers-color-scheme: light) {
@@ -252,7 +301,7 @@ internal static class StatusPage
           }
           * { box-sizing: border-box; }
           body { margin: 0; padding: 28px clamp(14px, 4vw, 42px); background: var(--bg); color: var(--text);
-                 font: 1rem/1.65 Tahoma, 'Segoe UI', sans-serif; }
+                 font: 1rem/1.65 Vazirmatn, Tahoma, 'Segoe UI', sans-serif; }
           main { max-width: 1030px; margin: auto; }
           .mast, .brand, .section, .progress-label { display: flex; align-items: center; gap: 12px; }
           .mast, .section, .progress-label { justify-content: space-between; flex-wrap: wrap; }
@@ -263,19 +312,19 @@ internal static class StatusPage
           h1 { font-size: 1.6rem; } h2 { font-size: 1.12rem; }
           .muted, dt, .metric span, small { color: var(--muted); font-size: .85rem; }
           #sync { margin: 1.45rem 0 .65rem; }
-          .card, .notice { border: 1px solid var(--border); border-radius: 18px; padding: clamp(14px, 3vw, 24px); background: var(--surface); }
-          .hero { border-top: 3px solid var(--accent); }
+          .card, .notice { border: 1px solid var(--border); border-radius: 8px; padding: clamp(14px, 3vw, 24px); background: var(--surface); }
+          .hero { border-block-start: 2px solid var(--accent); }
           .notice { margin-top: 12px; border-inline-start: 3px solid var(--warn); }
           .notice strong, .warn { color: var(--warn); }
           .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 12px; margin: 12px 0; }
           .metrics { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-          .metric { flex: 1 1 100px; padding: 8px 11px; border: 1px solid var(--border); background: var(--bg); border-radius: 10px; }
+          .metric { flex: 1 1 100px; padding: 8px 11px; border-inline-start: 1px solid var(--border); }
           .metric strong { display: block; font-size: 1.2rem; }
           .progress-label { margin-top: 16px; }
           .progress-label strong { font-size: 1.55rem; }
           .progress-label b, .ok, a { color: var(--accent); }
           progress { width: 100%; height: 12px; accent-color: var(--accent); }
-          .badge, .action { padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px;
+          .badge, .action { padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px;
                             font-size: .82rem; text-decoration: none; }
           dl { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: 6px 12px; }
           dd { margin: 0; font-size: .88rem; }
@@ -283,6 +332,23 @@ internal static class StatusPage
           table { width: 100%; border-collapse: collapse; font-size: .86rem; white-space: nowrap; margin-top: 12px; }
           th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: start; }
           th { color: var(--muted); }
+          .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+          .actions .action { width: auto; min-height: 36px; display: inline-flex; align-items: center; gap: 7px; }
+          .action:disabled { opacity: .46; cursor: default; }
+          .action:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+          .icon { display: inline-block; position: relative; flex: none; width: 14px; height: 14px; color: var(--accent); }
+          .icon::before, .icon::after { content: ''; position: absolute; }
+          .mark.icon { width: 34px; height: 34px; border-radius: 7px; }
+          .icon-pulse::before { inset: 12px 7px 11px; border-block-end: 1px solid; transform: skewY(-32deg); }
+          .icon-pulse::after { inset: 8px 14px 8px; border-inline-end: 1px solid; transform: skewX(-20deg); }
+          .icon-refresh::before { inset: 1px; border: 1px solid; border-inline-end-color: transparent; border-radius: 50%; }
+          .icon-refresh::after { inset: 0 0 auto auto; width: 4px; height: 4px; border-inline-start: 1px solid; border-block-end: 1px solid; transform: rotate(12deg); }
+          .icon-link::before { inset: 4px 3px 1px 1px; border: 1px solid; border-radius: 2px; }
+          .icon-link::after { inset: 1px 1px auto auto; width: 5px; height: 5px; border-block-start: 1px solid; border-inline-start: 1px solid; box-shadow: 1px -1px var(--surface); }
+          dialog { width: min(390px, calc(100vw - 28px)); color: var(--text); background: var(--surface);
+                   border: 1px solid var(--border); padding: 22px; border-radius: 8px; }
+          dialog::backdrop { background: rgb(5 10 16 / .64); }
+          dialog label { display: block; margin-top: 12px; }
           footer { margin-top: 14px; text-align: center; }
           .login { max-width: 400px; margin: 10vh auto; }
           input, button { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font: inherit; }
