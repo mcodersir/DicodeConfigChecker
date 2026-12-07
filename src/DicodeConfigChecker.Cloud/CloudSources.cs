@@ -9,6 +9,10 @@ internal sealed record SourceSettings(string[] AuthorizedChannels, string[] Subs
 
 internal sealed partial class CloudSources(CloudNetwork network)
 {
+    private const int DefaultSourceBytes = 512 * 1024;
+    private const int SubscriptionBytes = 4 * 1024 * 1024;
+    private const int TelegramProfiles = 40;
+
     internal sealed record Collection(int CompletedSources, int Sources, int Unique, Candidate[] Candidates);
 
     public async Task<Collection> CollectAsync(string[] channels, SourceSettings settings, CancellationToken token, HttpClient? telegramClient = null)
@@ -30,26 +34,24 @@ internal sealed partial class CloudSources(CloudNetwork network)
         await Parallel.ForEachAsync(sources, new ParallelOptions { MaxDegreeOfParallelism = 5, CancellationToken = token },
             async (source, ct) =>
             {
-                var body = await FetchAsync(source.Url.Host == "t.me" ? telegramClient ?? client : client, source.Url, ct);
+                var isTelegram = source.Url.Host == "t.me";
+                var body = await FetchAsync(isTelegram ? telegramClient ?? client : client, source.Url, ct,
+                    isTelegram ? DefaultSourceBytes : SubscriptionBytes);
                 if (body is null) return;
                 var text = WebUtility.HtmlDecode(body).Replace("\\u0026", "&");
-                if (source.Url.Host == "t.me" && !text.Contains("tgme_widget_message", StringComparison.OrdinalIgnoreCase))
+                if (isTelegram && !text.Contains("tgme_widget_message", StringComparison.OrdinalIgnoreCase))
                     return;
-                if (source.Url.Host != "t.me" && !Links().IsMatch(text))
+                if (!isTelegram && !Links().IsMatch(text))
                 {
                     try { text = DecodeSubscription(text); }
                     catch (FormatException) { return; }
                 }
 
-                var count = 0;
-                foreach (Match match in Links().Matches(text))
+                foreach (var item in ParseProfiles(text, source.Url.Host, isTelegram))
                 {
-                    var item = Parse(match.Value, source.Url.Host);
-                    if (item is null) continue;
                     var key = Fingerprint(item);
                     all.TryAdd(key, item);
                     if (source.Authorized) eligible.TryAdd(key, item);
-                    if (++count == 40) break;
                 }
                 Interlocked.Increment(ref complete);
                 if (source.Authorized) Interlocked.Increment(ref completedAuthorized);
@@ -61,7 +63,20 @@ internal sealed partial class CloudSources(CloudNetwork network)
         return new(complete, sources.Length, all.Count, eligible.Values.ToArray());
     }
 
-    internal static async Task<string?> FetchAsync(HttpClient client, Uri uri, CancellationToken token)
+    internal static IEnumerable<Candidate> ParseProfiles(string text, string source, bool isTelegram)
+    {
+        var count = 0;
+        foreach (Match match in Links().Matches(text))
+        {
+            var profile = Parse(match.Value, source);
+            if (profile is null) continue;
+            yield return profile;
+            if (isTelegram && ++count == TelegramProfiles) yield break;
+        }
+    }
+
+    internal static async Task<string?> FetchAsync(HttpClient client, Uri uri, CancellationToken token,
+        int maximumBytes = DefaultSourceBytes)
     {
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -73,7 +88,8 @@ internal sealed partial class CloudSources(CloudNetwork network)
                 if (response.IsSuccessStatusCode)
                 {
                     await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-                    var buffer = new byte[512 * 1024 + 1];
+                    if (response.Content.Headers.ContentLength > maximumBytes) return null;
+                    var buffer = new byte[maximumBytes + 1];
                     var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, deadline.Token);
                     return length < buffer.Length ? Encoding.UTF8.GetString(buffer, 0, length) : null;
                 }

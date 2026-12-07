@@ -1,7 +1,9 @@
 {
   "useRepositoryChannels": true,
   "authorizedChannels": [],
-  "subscriptions": [],
+  "subscriptions": [
+    "https://raw.githubusercontent.com/barry-far/v2ray-config/main/All_Configs_Sub.txt"
+  ],
   "blockedNetworks": [],
   "parallelism": 24,
   "intervalMinutes": 360

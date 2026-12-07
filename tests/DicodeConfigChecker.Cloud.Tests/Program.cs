@@ -20,6 +20,13 @@ Assert(CloudSources.Parse(raw.Replace("/#old", "/?plugin=example#old"), "fixture
 var renamed = CloudSources.Parse(ConfigRenamer.Rename(raw, "🌐 t.me/dicodeir - 1"), "fixture");
 Assert(renamed is not null && child is not null && CloudSources.Fingerprint(renamed) == CloudSources.Fingerprint(child),
     "preserve connection parameters");
+var largeSubscription = string.Join('\n', Enumerable.Range(1, 80).Select(index =>
+    $"vless://9bcb7ffe-8bb9-4c12-8d81-03d12bdde310@node{index}.example.org:443?security=none"));
+Assert(CloudSources.ParseProfiles(largeSubscription, "github", isTelegram: false).Count() == 80,
+    "read candidates beyond the Telegram cap in a direct subscription");
+Assert(CloudSources.ParseProfiles(largeSubscription, "telegram", isTelegram: true).Count() == 40,
+    "retain the per-channel limit for Telegram");
+
 var geo = Path.GetTempFileName();
 try
 {

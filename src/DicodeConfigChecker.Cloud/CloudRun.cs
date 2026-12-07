@@ -26,7 +26,7 @@ internal static class CloudRun
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public const string SnapshotFile = "publication.json";
     public const string CheckpointFile = "checkpoint.json";
-    public const string CollectionCacheFile = "collection-cache-public-v2.json";
+    public const string CollectionCacheFile = "collection-cache-public-v3.json";
     public const string HealthFile = "run-health.json";
     internal const int MaximumDelayMs = 500;
     internal static readonly TimeSpan OutcomeTtl = TimeSpan.FromHours(48);

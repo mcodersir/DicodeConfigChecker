@@ -39,6 +39,11 @@ local sandbox may deny them even when the configuration passes `sing-box check`.
   redistribution sources. Every public channel in `channels.txt` is considered
   for collection metrics. By default, the public channels in the repository list supply candidates.
   Set `useRepositoryChannels` to `false` to restrict selection to the explicit allowlist. Private, authenticated, or invite-only sources are excluded.
+- The direct subscription from [barry-far/v2ray-config](https://github.com/barry-far/v2ray-config)
+  uses its aggregate feed. Its supported profiles share the validation, deduplication
+  and ranking pipeline with Telegram. The upstream project publishes the feed under
+  its [MIT license](https://github.com/barry-far/v2ray-config/blob/main/LICENSE),
+  copyright (c) 2025 barry-far.
 - Provide a licensed local GeoIP country CSV via `DICODE_GEOIP_CSV`. One
   usable format is the free DB-IP Country Lite CSV with unquoted IPv4 and
   IPv6 ranges in the form `startIP,endIP,CC`. Apply its attribution terms when
