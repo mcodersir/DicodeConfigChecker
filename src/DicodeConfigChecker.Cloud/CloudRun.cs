@@ -42,6 +42,7 @@ internal static class CloudRun
         var started = DateTimeOffset.UtcNow;
         Directory.CreateDirectory(data);
         using var runLock = new FileStream(Path.Combine(data, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using var journal = new RunJournal(data, rebuild);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(TimeSpan.FromMinutes(55));
         var active = budget.Token;
@@ -78,6 +79,7 @@ internal static class CloudRun
             DateTimeOffset collectedAt;
             if (useCache)
             {
+                journal.Update(RunPhase.ReusingCollection);
                 var cached = cache!.Raw.Select(raw => CloudSources.Parse(raw, "cache")).OfType<Candidate>().ToArray();
                 collection = new(cache.CompletedSources, cache.Sources, cache.Unique, cached);
                 collectedAt = cache.UpdatedAt;
@@ -85,8 +87,10 @@ internal static class CloudRun
             }
             else
             {
+                journal.Update(RunPhase.Collecting);
                 collection = await CollectionTunnel.CollectAsync(network, runtimes,
-                    await File.ReadAllLinesAsync(channelsFile, active), settings, active);
+                    await File.ReadAllLinesAsync(channelsFile, active), settings, active,
+                    (done, total, success, failed) => journal.Update(RunPhase.Collecting, done, total, success, failed));
                 collectedAt = DateTimeOffset.UtcNow;
                 await WriteAtomicAsync(collectionCachePath, new CollectionCache(collectedAt, collection.Sources,
                     collection.CompletedSources, collection.Unique, collection.Candidates.Select(item => item.Raw).ToArray()));
@@ -109,14 +113,24 @@ internal static class CloudRun
                 else if (checkpoint.Failed.ContainsKey(fingerprint)) outcomes[item] = null;
             }
             var untested = candidates.Where(item => !outcomes.ContainsKey(item)).ToArray();
+            journal.Update(RunPhase.Resolving, total: untested.Length);
             var pinned = new Candidate?[untested.Length];
+            var resolved = 0;
             await Parallel.ForEachAsync(untested.Select((item, index) => (item, index)),
                 new ParallelOptions { CancellationToken = active, MaxDegreeOfParallelism = 12 },
-                async (entry, ct) => pinned[entry.index] = await network.PinAsync(entry.item, ct));
+                async (entry, ct) =>
+                {
+                    pinned[entry.index] = await network.PinAsync(entry.item, ct);
+                    journal.Update(RunPhase.Resolving, Interlocked.Increment(ref resolved), untested.Length);
+                });
             var pinnedOriginals = new Dictionary<Candidate, Candidate>();
             for (var index = 0; index < untested.Length; index++)
                 if (pinned[index] is not null) pinnedOriginals[pinned[index]!] = untested[index];
             var queue = pinnedOriginals.Keys.ToArray();
+            var skipped = untested.Length - queue.Length;
+            var healthySoFar = outcomes.Count(pair => pair.Value is not null);
+            var failedSoFar = outcomes.Count - healthySoFar;
+            journal.Update(RunPhase.Testing, outcomes.Count, candidates.Length, healthySoFar, failedSoFar, skipped);
             Console.WriteLine($"Cycle started. Collected {collection.Unique}, eligible {candidates.Length}, " +
                 $"checkpointed {outcomes.Count}, queued {queue.Length}.");
             var tested = await engine.RunAsync(queue, baseline, active, onPageCompleted: page =>
@@ -135,12 +149,16 @@ internal static class CloudRun
                 checkpoint = checkpoint with { UpdatedAt = now };
                 WriteCheckpointSync(checkpointPath, checkpoint);
                 progressSaved = true;
+                healthySoFar = outcomes.Count(pair => pair.Value is not null);
+                failedSoFar = outcomes.Count - healthySoFar;
+                journal.Update(RunPhase.Testing, outcomes.Count, candidates.Length, healthySoFar, failedSoFar, skipped);
                 Console.WriteLine($"Checked {outcomes.Count}/{candidates.Length}.");
             });
             foreach (var (candidate, observation) in tested) outcomes[pinnedOriginals[candidate]] = observation;
             var belowThreshold = outcomes.Count(pair => pair.Value is { MedianMs: < MaximumDelayMs });
             var finalists = outcomes.Where(pair => pair.Value is { MedianMs: < MaximumDelayMs })
                 .Select(pair => pair.Key).ToArray();
+            journal.Update(RunPhase.Retesting, 0, finalists.Length);
             var finalPins = new Candidate?[finalists.Length];
             await Parallel.ForEachAsync(Enumerable.Range(0, finalists.Length),
                 new ParallelOptions { CancellationToken = active, MaxDegreeOfParallelism = 12 },
@@ -148,7 +166,17 @@ internal static class CloudRun
             var finalOriginals = new Dictionary<Candidate, Candidate>();
             for (var index = 0; index < finalPins.Length; index++)
                 if (finalPins[index] is { } candidate) finalOriginals[candidate] = finalists[index];
-            var verified = await engine.RunAsync(finalOriginals.Keys.ToArray(), baseline, active, validateDownload: true);
+            int finalDone = 0, finalHealthy = 0;
+            var finalSkipped = finalists.Length - finalOriginals.Count;
+            journal.Update(RunPhase.Retesting, 0, finalists.Length, 0, 0, finalSkipped);
+            var verified = await engine.RunAsync(finalOriginals.Keys.ToArray(), baseline, active, validateDownload: true,
+                onPageCompleted: page =>
+                {
+                    finalDone = page.Count;
+                    finalHealthy = page.Count(pair => pair.Value is { MedianMs: < MaximumDelayMs });
+                    journal.Update(RunPhase.Retesting, finalDone, finalists.Length, finalHealthy, finalDone - finalHealthy, finalSkipped);
+                });
+            journal.Update(RunPhase.Saving);
             var selected = verified
                 .Where(pair => pair.Value is { MedianMs: < MaximumDelayMs })
                 .Select(pair => (Candidate: finalOriginals[pair.Key], Score: outcomes[finalOriginals[pair.Key]]!, Final: pair.Value!))
@@ -191,15 +219,22 @@ internal static class CloudRun
             await WriteAtomicAsync(snapshotPath, snapshot);
             File.Delete(checkpointPath);
             await WriteAtomicAsync(Path.Combine(data, HealthFile), new RunHealth(checkedAt, null));
+            journal.Update(rows.Count == 0 ? RunPhase.Empty : RunPhase.Finished, done: rows.Count);
             Console.WriteLine($"Cycle complete. Collected {stats.Collected}, tested {stats.Tested}, selected {stats.Selected}.");
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested && !token.IsCancellationRequested)
         {
             await WriteAtomicAsync(Path.Combine(data, HealthFile),
                 new RunHealth(DateTimeOffset.UtcNow, progressSaved ? null : "cycle_timeout"));
+            journal.Update(progressSaved ? RunPhase.Deferred : RunPhase.TimedOut);
             Console.WriteLine(progressSaved
                 ? "Cycle budget reached; progress checkpointed for the next run."
                 : "Cycle budget reached before any progress was saved.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            journal.Update(RunPhase.Cancelled);
+            throw;
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
@@ -210,6 +245,7 @@ internal static class CloudRun
                 Console.Error.WriteLine(ex.ToString());
                 await File.WriteAllTextAsync(Path.Combine(data, "debug-error.log"), ex.ToString());
             }
+            journal.Update(RunPhase.Failed);
             await WriteAtomicAsync(Path.Combine(data, HealthFile), new RunHealth(DateTimeOffset.UtcNow, error));
             throw new InvalidOperationException(error);
         }

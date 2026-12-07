@@ -93,6 +93,42 @@ if (args.Length == 1)
         Assert(greeting.SequenceEqual(new byte[] { 5, 0 }), "Strict batch starts real SOCKS listener");
     }
 }
+var journalDir = Path.Combine(Path.GetTempPath(), "dicode-status-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(journalDir);
+try
+{
+    var statusFile = Path.Combine(journalDir, RunJournal.FileName);
+    using var journal = new RunJournal(journalDir, manual: true);
+    RunJournalState ReadJournal() => System.Text.Json.JsonSerializer.Deserialize<RunJournalState>(
+        File.ReadAllText(statusFile), CloudRun.Json)!;
+    Assert(ReadJournal().Current.Phase == RunPhase.Preparing, "first phase persisted before waiting");
+    journal.Update(RunPhase.Testing, 4, 10, 3, 1, 2);
+    journal.Update(RunPhase.Testing, 3, 10, 2, 1, 2);
+    Assert(ReadJournal().Current.Done == 4, "out-of-order callback cannot reduce progress");
+    for (var index = 0; index < 49; index++)
+    {
+        journal.Update(RunPhase.Resolving, index, 49);
+        journal.Update(RunPhase.Testing, index, 49);
+    }
+    journal.Update(RunPhase.Finished, done: 13);
+    journal.Update(RunPhase.Collecting);
+    var final = ReadJournal();
+    Assert(final.Ended && final.Current.Phase == RunPhase.Finished && final.Current.Done == 13,
+        "terminal phase cannot be clobbered");
+    Assert(final.Events.Length == RunJournal.MaximumEvents && final.Events.All(item => item.At >= final.StartedAt),
+        "only current-cycle events, bounded to 30");
+    using var oldWorker = new FileStream(Path.Combine(journalDir, ".lock"),
+        FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+    var api = await StatusPage.BuildDataAsync(journalDir, CancellationToken.None);
+    using var data = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(api, CloudRun.Json));
+    Assert(data.RootElement.GetProperty("worker").GetProperty("running").GetBoolean(), "old worker lock retained");
+    Assert(data.RootElement.GetProperty("progress").GetProperty("total").ValueKind == System.Text.Json.JsonValueKind.Null,
+        "legacy active run does not invent a total");
+    Assert(data.RootElement.GetProperty("liveRun").GetProperty("current").GetProperty("done").GetInt32() == 13,
+        "dashboard picks up real bounded journal");
+}
+finally { Directory.Delete(journalDir, recursive: true); }
+
 Console.WriteLine("Cloud checker tests passed.");
 
 static void Assert(bool condition, string message)

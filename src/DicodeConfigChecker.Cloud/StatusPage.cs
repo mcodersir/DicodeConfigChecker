@@ -36,7 +36,7 @@ internal static class StatusPage
         <p id="rebuild-message" class="muted" role="status" hidden></p>
         <p id="sync" class="muted" role="status">در حال دریافت وضعیت…</p>
         <div id="root" aria-busy="true"></div>
-        <footer class="muted">زمان‌ها به وقت تهران · به‌روزرسانی خودکار هر ۱۵ ثانیه</footer>
+        <footer class="muted">زمان‌ها به وقت تهران · به‌روزرسانی خودکار هر ۵ ثانیه</footer>
         <script>
         const el = id => document.getElementById(id);
         const statusCode = location.pathname.split('/').filter(Boolean).at(-1);
@@ -62,16 +62,48 @@ internal static class StatusPage
           core_batch_unavailable: 'راه‌اندازی دستهٔ تست ناموفق بود',
           witness_unavailable: 'سرویس تشخیص IP خروجی پاسخ نداد'
         };
+        const phaseNames = [
+          'آماده‌سازی هسته‌ها و مسیر آزمون', 'جمع‌آوری منابع تلگرام و اشتراک‌ها',
+          'خواندن فهرست ذخیره‌شده', 'بررسی آدرس‌های ورودی', 'آزمون اتصال و تأخیر',
+          'آزمون دوباره و سنجش سرعت منتخب‌ها', 'اعتبارسنجی و ذخیرهٔ نتیجه',
+          'نتیجه ذخیره شد؛ انتشار گیت‌هاب جداگانه بررسی می‌شود', 'منتخب معتبر پیدا نشد؛ ساب قبلی حفظ می‌شود',
+          'زمان دور تمام شد؛ پیشرفت برای دور بعد ذخیره شد',
+          'مهلت دور بدون ذخیرهٔ پیشرفت پایان یافت', 'دور با خطا تمام شد', 'دور لغو شد'
+        ];
+        const phaseName = id => Number.isInteger(id) && phaseNames[id] ? phaseNames[id] : 'مرحله نامشخص';
         const errors = code => Object.hasOwn(errorNames, code) ? errorNames[code] : 'خطای ثبت‌شدهٔ چکر';
         const metric = (label, value) => `<div class="metric"><span>${label}</span><strong>${value}</strong></div>`;
         const badge = (label, tone) => `<span class="badge ${tone}">${label}</span>`;
-        let dashboard, github, githubChecked = 0, githubAvailable = false, busy = false;
+        let dashboard, github, githubChecked = 0, githubAvailable = false, busy = false, submitting = false;
 
-        function render(d) {
+        function render(d, fresh = true) {
           const { worker: w, health: h, progress: p, collection: c, publication: b, geoip: g } = d;
           const errorAfterCollection = h.error && (!c.updatedAt || Date.parse(h.updatedAt) >= Date.parse(c.updatedAt));
-          el('rebuild-open').disabled = w.running;
-          const percent = p.total > 0 ? Math.min(100, 100 * p.tested / p.total) : null;
+          const run = d.liveRun;
+          const live = fresh && w.running && run?.current && !run.ended &&
+            Date.parse(d.now) - Date.parse(run.heartbeatAt) < 40000;
+          const phase = run?.current;
+          const button = el('rebuild-open');
+          button.disabled = w.running || submitting;
+          button.title = w.running ? 'یک دور فعال است. پس از پایان آن بازسازی دوباره ممکن است.' : '';
+          const showTest = live && phase.phase === 4;
+          const done = showTest ? phase.done : (!w.running && p.total != null ? p.tested : null);
+          const total = showTest ? phase.total : (!w.running ? p.total : null);
+          const skipped = showTest ? phase.skipped : null;
+          const handled = showTest && Number.isFinite(done) ? done + (skipped || 0) : done;
+          const percent = Number.isFinite(handled) && total > 0 ? Math.min(100, 100 * handled / total) : null;
+          const stageTitle = live ? phaseName(phase.phase)
+            : !fresh ? 'ارتباط با داشبورد قطع شده؛ آخرین وضعیت ذخیره‌شده'
+            : w.running ? 'دور فعال است؛ مرحلهٔ دقیق از اجراکننده دریافت نشده'
+            : run?.ended && phase ? phaseName(phase.phase) : 'پیشرفت ذخیره‌شدهٔ چک‌پوینت';
+          function stageTally(value) {
+            if (!Number.isFinite(value?.done)) return '';
+            if (value.phase === 7) return fa(value.done) + ' منتخب';
+            const main = value.total == null ? fa(value.done) : fa(value.done) + ' از ' + fa(value.total);
+            if (value.phase === 1) return main + ' منبع بررسی شد · ' + fa(value.healthy) + ' پاسخ معتبر';
+            return main + (value.skipped > 0 ? ' · ' + fa(value.skipped) + ' کنار گذاشته شد' : '');
+          }
+          const events = Array.isArray(run?.events) ? run.events.slice(-30).reverse() : [];
           const githubLabel = !githubAvailable ? (github ? 'آخرین پاسخ ذخیره‌شده' : 'وضعیت گیت‌هاب در دسترس نیست')
             : 'آمار نسخهٔ منتشرشده در گیت‌هاب';
           const lastError = h.error ? `<div class="notice"><strong>${w.running ? 'خطای دور قبلی' : 'آخرین خطای ثبت‌شده'}</strong>
@@ -80,16 +112,25 @@ internal static class StatusPage
               ? '<p class="muted">پس از این خطا یک جمع‌آوری موفق ثبت شده است.</p>' : ''}</div>` : '';
           el('root').innerHTML = `
           <section class="hero card">
-            <div class="section"><div><h2>دور آزمون</h2><p class="muted">پیشرفت ذخیره‌شدهٔ چک‌پوینت</p></div>
+            <div class="section"><div><h2>دور آزمون</h2><p class="muted">${stageTitle}</p></div>
               ${w.running ? badge('در حال اجرا', 'ok') : errorAfterCollection ? badge('متوقف پس از خطا', 'warn') : badge('آمادهٔ اجرای بعدی', '')}</div>
-            <div class="progress-label"><strong>${fa(p.tested)} <small>از ${fa(p.total)}</small></strong><b>${percent === null ? '—' : fa(percent) + '٪'}</b></div>
+            ${showTest || total != null ? `
+            <div class="progress-label"><strong>${fa(done)} <small>آزمون از ${fa(total)}</small></strong><b>${percent === null ? '—' : fa(percent) + '٪'}</b></div>
             <progress max="100" ${percent === null ? '' : 'value="' + percent + '"'} aria-label="پیشرفت آزمون"></progress>
-            <div class="metrics">${metric('سالم', fa(p.healthy))}${metric('ناموفق', fa(p.failed))}${metric('باقی‌مانده', fa(p.total == null ? null : Math.max(0, p.total-p.tested)))}</div>
+            <div class="metrics">${metric('سالم', fa(showTest ? phase.healthy : p.healthy))}${metric('ناموفق', fa(showTest ? phase.failed : p.failed))}${metric('باقی‌مانده', fa(Math.max(0, total-handled)))}</div>
+            ` : live && stageTally(phase) ? `<p>${stageTally(phase)}</p>` : ''}
+            ${w.running ? '<p class="muted">بازسازی تا پایان دور فعال غیرفعال است.</p>' : ''}
+            ${showTest && skipped > 0 ? `<p class="muted">${fa(skipped)} ورودی بدون آزمون اتصال کنار گذاشته شد.</p>` : ''}
+            ${live ? `<p class="muted">آخرین نشانهٔ اجرای پردازش · ${at(run.heartbeatAt)}</p>` : ''}
             <p class="muted">آخرین ذخیرهٔ پیشرفت · ${at(p.checkpointWriteAt)} ${w.parallelism ? '· تا ' + fa(w.parallelism) + ' آزمون اتصال و ' + fa(w.downloadParallelism) + ' دانلود هم‌زمان' : ''}</p>
           </section>
+          <section class="card"><div class="section"><div><h2>لاگ زندهٔ دور</h2><p class="muted">آخرین ۳۰ رویداد · دریافت دوباره هر ۵ ثانیه</p></div>
+            ${live ? badge('زنده', 'ok') : badge('آخرین رویدادهای ثبت‌شده', '')}</div>
+            ${events.length ? `<ol class="run-events">${events.map(e => `<li><strong>${phaseName(e.phase)}</strong> <span class="muted">${at(e.at)} ${stageTally(e)}</span></li>`).join('')}</ol>`
+              : '<p class="muted">هنوز رویدادی ثبت نشده. یک دور قدیمی ممکن است بدون لاگ مرحله‌ای ادامه داشته باشد.</p>'}</section>
           ${lastError}
           <div class="grid">
-            <section class="card"><div class="section"><h2>جمع‌آوری تلگرام</h2>${c.updatedAt ? badge('دریافت شده', 'ok') : badge('در انتظار داده', 'warn')}</div>
+            <section class="card"><div class="section"><h2>جمع‌آوری منابع</h2>${c.updatedAt ? badge('دریافت شده', 'ok') : badge('در انتظار داده', 'warn')}</div>
               <div class="metrics">${metric('کانفیگ یکتا', fa(c.unique))}${metric('منابع پاسخ‌داده', c.sources == null ? '—' : fa(c.completedSources) + ' / ' + fa(c.sources))}</div>
               <dl><dt>آخرین دریافت موفق</dt><dd>${at(c.updatedAt)}</dd><dt>موعد جمع‌آوری تازه</dt><dd>${nextRefresh(c.nextRefreshAt,d.now)}</dd>
               <dt>فاصلهٔ تنظیم‌شدهٔ جمع‌آوری</dt><dd>${fa(c.ttlHours)} ساعت</dd></dl>
@@ -131,7 +172,7 @@ internal static class StatusPage
               if (githubAvailable) github = published.value;
             }
             if (live.status === 'fulfilled') dashboard = live.value;
-            if (dashboard) render(dashboard);
+            if (dashboard) render(dashboard, live.status === 'fulfilled');
             el('sync').textContent = live.status === 'fulfilled' ? 'آخرین دریافت وضعیت · ' + at(dashboard.now)
               : dashboard ? 'دریافت تازه ناموفق بود. آخرین وضعیت دریافت‌شده نمایش داده می‌شود.'
               : 'دریافت وضعیت ناموفق بود. دوباره تلاش می‌شود.';
@@ -149,6 +190,7 @@ internal static class StatusPage
           keyField.value = '';
           modal.close();
           const button = el('rebuild-open');
+          submitting = true;
           button.disabled = true;
           message.hidden = false;
           message.textContent = 'در حال ارسال درخواست بازسازی…';
@@ -157,19 +199,20 @@ internal static class StatusPage
               method: 'POST', headers: { Authorization: 'Bearer ' + key },
               signal: AbortSignal.timeout(8000), referrerPolicy: 'no-referrer'
             });
-            message.textContent = response.status === 202 ? 'بازسازی شروع شد. پیشرفت در همین صفحه نمایش داده می‌شود.'
+            message.textContent = response.status === 202 ? 'درخواست بازسازی پذیرفته شد. پس از شروع پردازش، مرحله در همین صفحه نمایش داده می‌شود.'
               : response.status === 409 ? 'یک دور فعال است. پس از پایان آن می‌توانید بازسازی کنید.'
               : response.status === 403 ? 'کلید اجرای چکر تأیید نشد.'
               : 'شروع بازسازی ممکن نشد. وضعیت دور را بررسی کنید.';
           } catch {
             message.textContent = 'پاسخ درخواست دریافت نشد. پیش از تلاش دوباره وضعیت دور را بررسی کنید.';
           } finally {
+            submitting = false;
             button.disabled = !!dashboard?.worker.running;
             refresh();
           }
         };
         refresh();
-        setInterval(refresh, 15000);
+        setInterval(refresh, 5000);
         </script>
         """);
 
@@ -177,14 +220,19 @@ internal static class StatusPage
     {
         var health = await ReadAsync<RunHealth>(data, CloudRun.HealthFile, token);
         var publication = await ReadAsync<Publication>(data, CloudRun.SnapshotFile, token);
+        var liveRun = await ReadAsync<RunJournalState>(data, RunJournal.FileName, token);
         var collection = await ReadAsync<CollectionCache>(data, CloudRun.CollectionCacheFile, token);
-        var fingerprints = (collection?.Raw ?? [])
+        var running = WorkerRunning(data);
+        var fingerprints = (running ? [] : collection?.Raw ?? [])
             .Select(raw => CloudSources.Parse(raw, "status"))
             .OfType<Dicode.ConfigChecker.Core.Candidate>()
             .Select(CloudSources.Fingerprint)
             .ToHashSet(StringComparer.Ordinal);
-        var checkpoint = await ReadCheckpointSummaryAsync(data, fingerprints, token);
-        var running = WorkerRunning(data);
+        var checkpointPath = Path.Combine(data, CloudRun.CheckpointFile);
+        var checkpoint = running
+            ? (Healthy: 0, Failed: 0, Tested: 0, UpdatedAt: (string?)null,
+                WriteAt: File.Exists(checkpointPath) ? File.GetLastWriteTimeUtc(checkpointPath) : (DateTimeOffset?)null)
+            : await ReadCheckpointSummaryAsync(data, fingerprints, token);
         var now = DateTimeOffset.UtcNow;
         var ttlHours = double.TryParse(Environment.GetEnvironmentVariable("DICODE_COLLECTION_TTL_HOURS"),
             System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : 12;
@@ -200,6 +248,7 @@ internal static class StatusPage
         return new
         {
             now,
+            liveRun,
             worker = new { running, settings?.Parallelism, downloadParallelism = settings is null ? (int?)null : Math.Min(4, settings.Parallelism) },
             health = new { health?.UpdatedAt, health?.Error },
             progress = new
@@ -207,7 +256,7 @@ internal static class StatusPage
                 healthy = checkpoint.Healthy,
                 failed = checkpoint.Failed,
                 tested = checkpoint.Tested,
-                total = collection is null ? (int?)null : fingerprints.Count,
+                total = collection is null || running ? (int?)null : fingerprints.Count,
                 checkpointWriteAt = checkpoint.WriteAt
             },
             collection = new

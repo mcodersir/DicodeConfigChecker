@@ -4,12 +4,12 @@ using Dicode.ConfigChecker.Core;
 internal static class CollectionTunnel
 {
     public static async Task<CloudSources.Collection> CollectAsync(CloudNetwork network, RuntimeLocator runtimes,
-        string[] channels, SourceSettings settings, CancellationToken token)
+        string[] channels, SourceSettings settings, CancellationToken token, Action<int, int, int, int>? onProgress = null)
     {
         var collector = new CloudSources(network);
         var subscription = Environment.GetEnvironmentVariable("DICODE_TELEGRAM_SUB_URL");
         if (string.IsNullOrWhiteSpace(subscription))
-            return await collector.CollectAsync(channels, settings, token);
+            return await collector.CollectAsync(channels, settings, token, onProgress: onProgress);
         if (!Uri.TryCreate(subscription, UriKind.Absolute, out var url) || !CloudSources.ValidEndpoint(url))
             throw new InvalidOperationException("telegram_subscription_invalid");
 
@@ -45,7 +45,7 @@ internal static class CollectionTunnel
                 telegram.DefaultRequestHeaders.UserAgent.ParseAdd("DicodeConfigChecker/3.0");
                 var preview = await CloudSources.FetchAsync(telegram, new Uri("https://t.me/s/dicodeir"), token);
                 if (preview is null || !preview.Contains("tgme_widget_message", StringComparison.OrdinalIgnoreCase)) continue;
-                return await collector.CollectAsync(channels, settings, token, telegram);
+                return await collector.CollectAsync(channels, settings, token, telegram, onProgress);
             }
         }
         throw new InvalidOperationException("telegram_tunnel_unavailable");

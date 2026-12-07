@@ -15,7 +15,8 @@ internal sealed partial class CloudSources(CloudNetwork network)
 
     internal sealed record Collection(int CompletedSources, int Sources, int Unique, Candidate[] Candidates);
 
-    public async Task<Collection> CollectAsync(string[] channels, SourceSettings settings, CancellationToken token, HttpClient? telegramClient = null)
+    public async Task<Collection> CollectAsync(string[] channels, SourceSettings settings, CancellationToken token, HttpClient? telegramClient = null,
+        Action<int, int, int, int>? onProgress = null)
     {
         var authorized = settings.AuthorizedChannels.Select(ChannelCollector.NormalizeChannel)
             .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -29,32 +30,53 @@ internal sealed partial class CloudSources(CloudNetwork network)
         var eligible = new ConcurrentDictionary<string, Candidate>(StringComparer.Ordinal);
         var complete = 0;
         var completedAuthorized = 0;
+        var progressGate = new object();
+        var finishedCount = 0;
+        var respondingCount = 0;
+        onProgress?.Invoke(0, sources.Length, 0, 0);
         using var client = new HttpClient(network.DirectHandler()) { Timeout = TimeSpan.FromSeconds(10) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("DicodeConfigChecker/3.0");
         await Parallel.ForEachAsync(sources, new ParallelOptions { MaxDegreeOfParallelism = 5, CancellationToken = token },
             async (source, ct) =>
             {
-                var isTelegram = source.Url.Host == "t.me";
-                var body = await FetchAsync(isTelegram ? telegramClient ?? client : client, source.Url, ct,
-                    isTelegram ? DefaultSourceBytes : SubscriptionBytes);
-                if (body is null) return;
-                var text = WebUtility.HtmlDecode(body).Replace("\\u0026", "&");
-                if (isTelegram && !text.Contains("tgme_widget_message", StringComparison.OrdinalIgnoreCase))
-                    return;
-                if (!isTelegram && !Links().IsMatch(text))
+                var responded = false;
+                try
                 {
-                    try { text = DecodeSubscription(text); }
-                    catch (FormatException) { return; }
-                }
+                    var isTelegram = source.Url.Host == "t.me";
+                    var body = await FetchAsync(isTelegram ? telegramClient ?? client : client, source.Url, ct,
+                        isTelegram ? DefaultSourceBytes : SubscriptionBytes);
+                    if (body is null) return;
+                    var text = WebUtility.HtmlDecode(body).Replace("\\u0026", "&");
+                    if (isTelegram && !text.Contains("tgme_widget_message", StringComparison.OrdinalIgnoreCase))
+                        return;
+                    if (!isTelegram && !Links().IsMatch(text))
+                    {
+                        try { text = DecodeSubscription(text); }
+                        catch (FormatException) { return; }
+                    }
 
-                foreach (var item in ParseProfiles(text, source.Url.Host, isTelegram))
-                {
-                    var key = Fingerprint(item);
-                    all.TryAdd(key, item);
-                    if (source.Authorized) eligible.TryAdd(key, item);
+                    foreach (var item in ParseProfiles(text, source.Url.Host, isTelegram))
+                    {
+                        var key = Fingerprint(item);
+                        all.TryAdd(key, item);
+                        if (source.Authorized) eligible.TryAdd(key, item);
+                    }
+                    responded = true;
+                    Interlocked.Increment(ref complete);
+                    if (source.Authorized) Interlocked.Increment(ref completedAuthorized);
                 }
-                Interlocked.Increment(ref complete);
-                if (source.Authorized) Interlocked.Increment(ref completedAuthorized);
+                finally
+                {
+                    if (onProgress is not null && !ct.IsCancellationRequested)
+                    {
+                        lock (progressGate)
+                        {
+                            finishedCount++;
+                            if (responded) respondingCount++;
+                            onProgress(finishedCount, sources.Length, respondingCount, finishedCount - respondingCount);
+                        }
+                    }
+                }
             });
         var authorizedSources = sources.Count(source => source.Authorized);
         if (authorizedSources == 0) throw new InvalidOperationException("no_authorized_sources");
