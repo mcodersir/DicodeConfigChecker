@@ -2,7 +2,8 @@
   "useRepositoryChannels": true,
   "authorizedChannels": [],
   "subscriptions": [
-    "https://raw.githubusercontent.com/barry-far/v2ray-config/main/All_Configs_Sub.txt"
+    "https://raw.githubusercontent.com/barry-far/v2ray-config/main/All_Configs_Sub.txt",
+    "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt"
   ],
   "blockedNetworks": [],
   "parallelism": 24,

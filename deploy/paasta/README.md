@@ -44,6 +44,10 @@ local sandbox may deny them even when the configuration passes `sing-box check`.
   and ranking pipeline with Telegram. The upstream project publishes the feed under
   its [MIT license](https://github.com/barry-far/v2ray-config/blob/main/LICENSE),
   copyright (c) 2025 barry-far.
+- The public [MatinGhanbari/v2ray-configs](https://github.com/MatinGhanbari/v2ray-configs)
+  V2Ray super-subscription is an additional candidate source, not a separate public
+  output. Its supported entries pass the same checks before selection. See the upstream
+  [MIT license](https://github.com/MatinGhanbari/v2ray-configs/blob/main/LICENSE).
 - Provide a licensed local GeoIP country CSV via `DICODE_GEOIP_CSV`. One
   usable format is the free DB-IP Country Lite CSV with unquoted IPv4 and
   IPv6 ranges in the form `startIP,endIP,CC`. Apply its attribution terms when
