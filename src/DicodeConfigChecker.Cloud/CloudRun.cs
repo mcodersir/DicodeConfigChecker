@@ -263,7 +263,7 @@ internal static class CloudRun
     private static string OrderKey(Candidate item, DateTimeOffset started) => Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes($"{started:yyyyMMddHH}|{CloudSources.Fingerprint(item)}")));
 
-    private static async Task WriteAtomicAsync<T>(string file, T value)
+    internal static async Task WriteAtomicAsync<T>(string file, T value)
     {
         var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

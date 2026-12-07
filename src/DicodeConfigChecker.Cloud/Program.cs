@@ -26,6 +26,10 @@ if (args.FirstOrDefault() == "check")
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 // Do not write request paths to application logs. The manual trigger uses a private URL.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+const string dispatchKeyName = "DICODE_PUBLISH_DISPATCH_TOKEN";
+if (Environment.GetEnvironmentVariable(dispatchKeyName) is { Length: > 0 } dispatchKey)
+    builder.Services.AddHostedService(services => new PublicationDispatcher(data, dispatchKey,
+        services.GetRequiredService<ILogger<PublicationDispatcher>>()));
 var app = builder.Build();
 var expectedHost = Environment.GetEnvironmentVariable("DICODE_PUBLIC_HOST");
 var publishKey = Environment.GetEnvironmentVariable("DICODE_READ_KEY");
@@ -81,6 +85,7 @@ IResult StartWorker(bool rebuild)
         start.ArgumentList.Add("check");
         if (rebuild) start.ArgumentList.Add("--rebuild");
         start.Environment.Remove("DICODE_READ_KEY");
+        start.Environment.Remove(dispatchKeyName);
         start.Environment.Remove("DICODE_TRIGGER_SHA256");
         start.Environment.Remove("DICODE_STATUS_SHA256");
         start.Environment["DICODE_ISOLATED_WORKER"] = "1";

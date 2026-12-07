@@ -31,6 +31,21 @@ try
 }
 finally { File.Delete(geo); }
 
+var cycleTime = DateTimeOffset.UtcNow;
+var cycleStats = new CloudStats(cycleTime, cycleTime, cycleTime.AddHours(6), "fixture",
+    1, 1, 1, 1, 1, 0, 1, 1, 123, 123, 123, 1, "xray", "sing-box", 360, 1, 0);
+var cycle = new Publication(cycleStats, [], [], raw, "");
+var completed = new RunHealth(cycleTime, null);
+Assert(PublicationDispatcher.Pending(cycle, completed, null, cycleTime), "dispatch a finished cycle");
+Assert(!PublicationDispatcher.Pending(cycle, null, null, cycleTime), "wait for the successful completion record");
+Assert(!PublicationDispatcher.Pending(cycle, completed, cycleTime, cycleTime), "do not dispatch an accepted cycle twice");
+Assert(!PublicationDispatcher.Pending(cycle with { Subscription = "" }, completed, null, cycleTime), "skip empty publications");
+Assert(!PublicationDispatcher.Pending(cycle, completed, null, cycleTime.AddDays(1)), "skip stale publications");
+
+using var dispatchClient = new HttpClient(new DispatchFixture());
+Assert(await PublicationDispatcher.DispatchAsync(dispatchClient, "test-key", CancellationToken.None),
+    "send an authenticated workflow dispatch");
+
 if (args.Length == 1)
 {
     var location = new RuntimeLocator(args[0]);
@@ -76,4 +91,18 @@ Console.WriteLine("Cloud checker tests passed.");
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
+}
+
+
+sealed class DispatchFixture : HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (request.Method != HttpMethod.Post || request.RequestUri?.Host != "api.github.com"
+            || !request.RequestUri.AbsolutePath.EndsWith("/p-publish.yml/dispatches", StringComparison.Ordinal)
+            || request.Headers.Authorization?.ToString() != "Bearer test-key"
+            || await request.Content!.ReadAsStringAsync(token) != "{\"ref\":\"main\"}")
+            throw new InvalidOperationException("Unexpected dispatch request.");
+        return new(HttpStatusCode.NoContent);
+    }
 }

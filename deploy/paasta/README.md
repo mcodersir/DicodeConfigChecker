@@ -55,6 +55,13 @@ local sandbox may deny them even when the configuration passes `sing-box check`.
   Actions variable `DICODE_PUBLISH_ENABLED` to `false` when pausing publication. Publication
   runs on `main` and uses the built-in GitHub token. A rejected non-fast-forward
   update leaves the earlier files intact and can be retried.
+- For event-driven publication, set the web workload secret
+  `DICODE_PUBLISH_DISPATCH_TOKEN` to a fine-grained GitHub token restricted to
+  `mcodersir/DicodeConfigChecker` with repository **Actions: Read and write**.
+  The web workload dispatches the existing publishing workflow after a valid,
+  non-empty cycle. It persists the last accepted cycle on `/data` and retries
+  failed requests. The validation and write jobs still use GitHub Actions
+  permissions. Keep this secret out of the Cron worker and repository files.
 - The publication uses one JSON envelope produced via an atomic rename.
   A stale cycle returns HTTP 503 at the publication endpoint. A valid cycle
   with no eligible profiles can publish an empty subscription. If the
