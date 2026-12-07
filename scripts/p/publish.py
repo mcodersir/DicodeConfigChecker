@@ -54,7 +54,8 @@ def validate(bundle, now):
     require(stats["healthy"] + stats["failed"] == stats["tested"])
     require(stats["tested"] + stats["unresolvable"] == stats["eligible"] <= stats["collected"])
 
-    last = math.inf
+    last_speed = math.inf
+    last_fallback_median = 0
     for index, (line, row) in enumerate(zip(lines, rows), 1):
         require(8 <= len(line) <= 8192 and not any(c.isspace() or ord(c) < 32 for c in line))
         protocol, name = decode_profile(line)
@@ -68,8 +69,13 @@ def validate(bundle, now):
         require(type(median) is int and median == row["finalMedianMs"] < 500 and median >= 1)
         require(row["attempts"] == 3 and row["successes"] in [2, 3] and row["finalSuccesses"] in [2, 3])
         speed = row["downloadMbps"]
-        require(type(speed) in (int, float) and math.isfinite(speed) and 0 < speed <= last)
-        last = speed
+        if speed is None:
+            require(median >= last_fallback_median)
+            last_fallback_median = median
+        else:
+            require(last_fallback_median == 0)
+            require(type(speed) in (int, float) and math.isfinite(speed) and 0 < speed <= last_speed)
+            last_speed = speed
     require(1 <= len(history) <= 96 and history[-1]["checkedAt"] == stats["checkedAt"])
     return {
         "sub.txt": subscription,

@@ -52,6 +52,25 @@ class PublicationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.bundle, self.now)
 
+    def test_latency_fallback_after_measured_speeds(self):
+        self.bundle["stats"]["selected"] = 3
+        first = self.bundle["report"][0]
+        self.bundle["report"].extend([
+            dict(first, name=first["name"].replace("- 1", "- 2"), medianMs=30, finalMedianMs=30,
+                 downloadMbps=None),
+            dict(first, name=first["name"].replace("- 1", "- 3"), downloadMbps=None),
+        ])
+        line = self.bundle["subscription"]
+        self.set_subscription(line + line.replace("example.org", "example.net").replace("-%201", "-%202")
+                              + line.replace("example.org", "example.com").replace("-%201", "-%203"))
+        validate(self.bundle, self.now)
+        self.bundle["report"][2].update(medianMs=29, finalMedianMs=29)
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
+        self.bundle["report"][2].update(medianMs=40, finalMedianMs=40, downloadMbps=1.5)
+        with self.assertRaises(ValueError):
+            validate(self.bundle, self.now)
+
     def test_missing_download(self):
         self.bundle["report"][0]["downloadMbps"] = 0
         with self.assertRaises(ValueError):

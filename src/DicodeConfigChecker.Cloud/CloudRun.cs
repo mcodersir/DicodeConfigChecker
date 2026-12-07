@@ -5,7 +5,7 @@ using System.Text.Json;
 using Dicode.ConfigChecker.Core;
 
 internal sealed record SelectedProfile(string Name, string Protocol, string? Country, int MedianMs,
-    int AverageMs, int SpreadMs, int Successes, int Attempts, int FinalMedianMs, int FinalSuccesses, double DownloadMbps);
+    int AverageMs, int SpreadMs, int Successes, int Attempts, int FinalMedianMs, int FinalSuccesses, double? DownloadMbps);
 internal sealed record HistoryPoint(DateTimeOffset CheckedAt, int Selected, double? AverageMs, double SuccessRate);
 internal sealed record CloudStats(DateTimeOffset CheckedAt, DateTimeOffset CollectedAt, DateTimeOffset NextCheckAt,
     string Runner, int Collected, int Sources, int CompletedSources, int Tested, int Healthy, int Failed,
@@ -29,7 +29,6 @@ internal static class CloudRun
     public const string CollectionCacheFile = "collection-cache-public-v2.json";
     public const string HealthFile = "run-health.json";
     internal const int MaximumDelayMs = 500;
-    internal const double MinimumDownloadMbps = 0.01;
     internal static readonly TimeSpan OutcomeTtl = TimeSpan.FromHours(48);
 
     public static async Task RunAsync(string data, string settingsFile, string channelsFile, CancellationToken token)
@@ -146,7 +145,7 @@ internal static class CloudRun
                 if (finalPins[index] is { } candidate) finalOriginals[candidate] = finalists[index];
             var verified = await engine.RunAsync(finalOriginals.Keys.ToArray(), baseline, active, validateDownload: true);
             var selected = verified
-                .Where(pair => pair.Value is { MedianMs: < MaximumDelayMs, DownloadMbps: >= MinimumDownloadMbps })
+                .Where(pair => pair.Value is { MedianMs: < MaximumDelayMs })
                 .Select(pair => (Candidate: finalOriginals[pair.Key], Score: outcomes[finalOriginals[pair.Key]]!, Final: pair.Value!))
                 .OrderByDescending(row => row.Final.DownloadMbps)
                 .ThenBy(row => row.Final.MedianMs)
@@ -168,7 +167,7 @@ internal static class CloudRun
                     throw new InvalidOperationException("rename_validation_failed");
                 lines.Add(renamed);
                 rows.Add(new(name, candidate.Protocol, country, final.MedianMs, final.AverageMs, final.SpreadMs,
-                    score.Successes, Observation.Attempts, final.MedianMs, final.Successes, final.DownloadMbps!.Value));
+                    score.Successes, Observation.Attempts, final.MedianMs, final.Successes, final.DownloadMbps));
             }
             var sub = lines.Count == 0 ? "" : string.Join('\n', lines) + "\n";
             var checkedAt = DateTimeOffset.UtcNow;
