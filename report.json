@@ -1,15 +1,15 @@
 [
   {
-    "name": "🇺🇸 t.me/dicodeir - 1",
+    "name": "🇬🇧 t.me/dicodeir - 1",
     "protocol": "vless",
-    "country": "US",
-    "medianMs": 383,
-    "averageMs": 393,
-    "spreadMs": 201,
+    "country": "GB",
+    "medianMs": 497,
+    "averageMs": 599,
+    "spreadMs": 310,
     "successes": 3,
     "attempts": 3,
-    "finalMedianMs": 383,
+    "finalMedianMs": 497,
     "finalSuccesses": 3,
-    "downloadMbps": 9.15
+    "downloadMbps": 7.15
   }
 ]
