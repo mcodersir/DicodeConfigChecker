@@ -172,5 +172,35 @@
     "selected": 20,
     "averageMs": 293.5,
     "successRate": 0.04832986663403891
+  },
+  {
+    "checkedAt": "2026-12-07T22:50:47.9992961+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.05335944192877249
+  },
+  {
+    "checkedAt": "2026-12-08T01:48:46.9321715+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.062056303549571604
+  },
+  {
+    "checkedAt": "2026-12-08T04:51:49.9599225+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.060364883065997306
+  },
+  {
+    "checkedAt": "2026-12-08T08:04:30.2421834+00:00",
+    "selected": 0,
+    "averageMs": null,
+    "successRate": 0.06926889714993804
+  },
+  {
+    "checkedAt": "2026-12-08T11:29:52.5400018+00:00",
+    "selected": 1,
+    "averageMs": 383,
+    "successRate": 0.05426836823194152
   }
 ]
