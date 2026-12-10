@@ -3,13 +3,13 @@
     "name": "🇩🇪 t.me/dicodeir - 1",
     "protocol": "ss",
     "country": "DE",
-    "medianMs": 485,
-    "averageMs": 498,
-    "spreadMs": 373,
+    "medianMs": 483,
+    "averageMs": 496,
+    "spreadMs": 175,
     "successes": 3,
     "attempts": 3,
-    "finalMedianMs": 485,
+    "finalMedianMs": 483,
     "finalSuccesses": 3,
-    "downloadMbps": 10.88
+    "downloadMbps": 8.4
   }
 ]
