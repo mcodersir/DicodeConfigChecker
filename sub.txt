@@ -1,1 +1,2 @@
-vless://bf4a73fb-a07f-4e76-9d60-254347aebea1@48.102.143.105:8443?encryption=none&security=reality&sni=chatgpt.com&fp=firefox&pbk=ToEUItAN5Af4NmizWY-S0D94mBxAf60mCxOa2Ogm33I&type=grpc&authority=&serviceName=api&mode=gun#%F0%9F%87%B8%F0%9F%87%AA%20t.me%2Fdicodeir%20-%201
+ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6Q2cyRHc0T2hkQlpocWJlTzlaVEEzZy9Hay9BdnNyWVpHaEFKZUduUUl4ND0%3D@13.135.169.13:443#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%201
+ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6MEY4R2hIL2pEMjdPaStmYVYweHc0Y05jdjdWVlNhWHI1WldkVXhFZVBoRT0@34.241.13.130:443?#%F0%9F%87%A9%F0%9F%87%AA%20t.me%2Fdicodeir%20-%202

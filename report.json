@@ -1,15 +1,28 @@
 [
   {
-    "name": "🇸🇪 t.me/dicodeir - 1",
-    "protocol": "vless",
-    "country": "SE",
-    "medianMs": 312,
-    "averageMs": 506,
-    "spreadMs": 634,
+    "name": "🇩🇪 t.me/dicodeir - 1",
+    "protocol": "ss",
+    "country": "DE",
+    "medianMs": 467,
+    "averageMs": 488,
+    "spreadMs": 400,
     "successes": 3,
     "attempts": 3,
-    "finalMedianMs": 312,
+    "finalMedianMs": 467,
     "finalSuccesses": 3,
-    "downloadMbps": 7.75
+    "downloadMbps": 9.42
+  },
+  {
+    "name": "🇩🇪 t.me/dicodeir - 2",
+    "protocol": "ss",
+    "country": "DE",
+    "medianMs": 382,
+    "averageMs": 366,
+    "spreadMs": 72,
+    "successes": 3,
+    "attempts": 3,
+    "finalMedianMs": 382,
+    "finalSuccesses": 3,
+    "downloadMbps": 7.74
   }
 ]

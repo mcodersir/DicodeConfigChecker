@@ -280,5 +280,11 @@
     "selected": 1,
     "averageMs": 312,
     "successRate": 0.070266178882301
+  },
+  {
+    "checkedAt": "2026-12-10T11:33:18.2403469+00:00",
+    "selected": 2,
+    "averageMs": 424.5,
+    "successRate": 0.06744244244244245
   }
 ]
