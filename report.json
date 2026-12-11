@@ -3,26 +3,13 @@
     "name": "🇩🇪 t.me/dicodeir - 1",
     "protocol": "ss",
     "country": "DE",
-    "medianMs": 401,
-    "averageMs": 399,
-    "spreadMs": 6,
+    "medianMs": 294,
+    "averageMs": 398,
+    "spreadMs": 340,
     "successes": 3,
     "attempts": 3,
-    "finalMedianMs": 401,
+    "finalMedianMs": 294,
     "finalSuccesses": 3,
-    "downloadMbps": 9.46
-  },
-  {
-    "name": "🇩🇪 t.me/dicodeir - 2",
-    "protocol": "ss",
-    "country": "DE",
-    "medianMs": 495,
-    "averageMs": 499,
-    "spreadMs": 199,
-    "successes": 3,
-    "attempts": 3,
-    "finalMedianMs": 495,
-    "finalSuccesses": 3,
-    "downloadMbps": 8.97
+    "downloadMbps": 9.04
   }
 ]
